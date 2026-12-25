@@ -27,6 +27,7 @@ document.addEventListener("DOMContentLoaded", function() {
     self.loading = ko.observable(true);
     self.busy = ko.observable(false);
     self.error = ko.observable("");
+    self.message = ko.observable("");
     self.needsWebStorePermission = ko.observable(false);
     self.opts = new OptionsCollection();
     self.ext = new ExtensionCollectionModel();
@@ -302,11 +303,6 @@ document.addEventListener("DOMContentLoaded", function() {
         self.remove(profile);
         return false;
       };
-
-      // Each row's delete button names its profile so screen-reader users can tell them apart.
-      profile.removeLabel = ko.pureComputed(function() {
-        return "Delete profile " + profile.short_name();
-      });
 
       return profile;
     };
@@ -603,8 +599,11 @@ document.addEventListener("DOMContentLoaded", function() {
       });
 
       self.busy(true);
+      // Cleared first so a repeated "Saved!" is a text change the live region announces.
+      self.message("");
       ExtensityApi.saveProfiles(self.profiles.toMap(), self.profiles.toMeta()).then(function() {
         self.error("");
+        self.message("Saved!");
         fadeOutMessage("save-result");
         return self.refresh();
       }).catch(function(error) {

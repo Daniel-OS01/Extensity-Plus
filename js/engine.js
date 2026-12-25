@@ -396,6 +396,12 @@
       return reservedNames[self.name()] || pruneText(self.name(), 30);
     });
 
+    // Lives on the model, not in the page's decorator: rows render as soon as the profile enters
+    // the list, and a binding that finds no property then never updates.
+    self.removeLabel = ko.pureComputed(function() {
+      return "Delete profile " + self.short_name();
+    });
+
     self.popupLabel = ko.observable(self.short_name());
 
     self.userIcon = ko.observable(m.icon || m.emoji || deterministicProfileIcon(name));

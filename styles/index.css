@@ -1261,3 +1261,14 @@ body:not(.profile-pill-icons-only) #profiles ul.items li.active .profile-count,
 body:not(.profile-pill-icons-only) #profiles ul.items li:hover .profile-count {
   color: rgba(255, 255, 255, 0.75);
 }
+
+/* User-entered names take their direction from their own text, still aligned left. */
+.name,
+.badge.group,
+.badge.profile-badge,
+#header .active-profile-badge span,
+#profiles .profile-row span,
+#search input {
+  text-align: left;
+  unicode-bidi: plaintext;
+}

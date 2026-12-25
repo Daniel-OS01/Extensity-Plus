@@ -277,7 +277,7 @@ document.addEventListener("DOMContentLoaded", function() {
         var profileName = profile.name();
         var isMember = !!memberMap[profileName];
         return {
-          label: profile.short_name() + " \u00b7 " + (isMember ? "Remove" : "Add"),
+          label: ExtensityUtils.isolateText(profile.short_name()) + " \u00b7 " + (isMember ? "Remove" : "Add"),
           active: isMember,
           icon: profile.icon(),
           toggleFn: function() {
@@ -454,7 +454,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
     self.remove = function(profile) {
       var isCurrent = profile === self.current_profile();
-      if (!window.confirm("Are you sure you want to remove the profile \"" + profile.short_name() + "\"?")) {
+      if (!window.confirm("Are you sure you want to remove the profile \"" + ExtensityUtils.isolateText(profile.short_name()) + "\"?")) {
         return;
       }
 

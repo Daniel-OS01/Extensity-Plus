@@ -513,3 +513,21 @@ body.dark-mode {
     grid-template-columns: 1fr;
   }
 }
+
+/* User-entered names take their direction from their own text, still aligned left.
+   URL pattern fields are deliberately not listed: they stay LTR. */
+#dashboard-page input[aria-label="Group name"],
+#dashboard-page input[aria-label="Rule name"],
+#dashboard-page input[aria-label="Alias name"],
+#dashboard-page input[aria-label^="Search extensions"],
+#dashboard-page .extension-grid span,
+#dashboard-page .alias-name,
+#dashboard-page .rule-selection-summary,
+#dashboard-page .rule-match-list strong,
+#dashboard-page .rule-change-list strong,
+#dashboard-page .rule-change-list .event-meta,
+#dashboard-page .history-list .event-name,
+#dashboard-page .history-list .rule-link {
+  text-align: left;
+  unicode-bidi: plaintext;
+}

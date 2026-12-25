@@ -107,9 +107,9 @@ test("a bare ProfileModel names its delete button and follows a rename", async (
   const ProfileModel = page.vm.profiles.items()[0].constructor;
   assert.equal(ProfileModel.name, "ProfileModel");
   const profile = new ProfileModel("Work", []);
-  assert.equal(profile.removeLabel(), "Delete profile Work");
+  assert.equal(profile.removeLabel(), "Delete profile \u2068Work\u2069");
   profile.name("Play");
-  assert.equal(profile.removeLabel(), "Delete profile Play");
+  assert.equal(profile.removeLabel(), "Delete profile \u2068Play\u2069");
 });
 
 for (const key of ["Enter", " "]) {

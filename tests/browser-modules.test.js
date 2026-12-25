@@ -2480,6 +2480,7 @@ test("profiles add decorates custom profiles without parent-context bindings", a
     DismissalsCollection: function() {
       this.dismiss = function() {};
     },
+    ExtensityUtils: { isolateText: (value) => "\u2068" + value + "\u2069" },
     ExtensionCollectionModel: windowRoot.ExtensionCollectionModel,
     ExtensityApi: {
       getExtensionMetadata() {
@@ -2585,7 +2586,7 @@ test("profiles add decorates custom profiles without parent-context bindings", a
   assert.equal(workProfile.listVisible(), true);
   assert.equal(typeof workProfile.activate, "function");
   assert.equal(typeof workProfile.requestRemove, "function");
-  assert.equal(workProfile.removeLabel(), "Delete profile Work");
+  assert.equal(workProfile.removeLabel(), "Delete profile \u2068Work\u2069");
   assert.equal(workProfile.isActive(), true);
   assert.deepEqual(normalize(workProfile.items()), ["ext-1"]);
 
@@ -3931,7 +3932,7 @@ test("popup rows expose direct profile membership and sort handlers", async () =
     { badgeStyle: "border-left-color:#ff0000", colorClass: "", name: "Work", title: "Work" },
     { badgeStyle: "border-left-color:#00aa00", colorClass: "", name: "Focus", title: "Focus" },
     { badgeStyle: "border-left-color:#0000ff", colorClass: "", name: "Travel", title: "Travel" },
-    { badgeStyle: "", colorClass: "profile-overflow-badge", name: "+1", title: "Hidden profiles: Home" }
+    { badgeStyle: "", colorClass: "profile-overflow-badge", name: "+1", title: "Hidden profiles: \u2068Home\u2069" }
   ]);
   assert.deepEqual(normalize(alwaysOnExtension.profileBadges()), [
     { badgeStyle: "", colorClass: "always-on-badge", name: "Always On", title: "Always On" },
@@ -4413,4 +4414,46 @@ test("options page save sends only edited settings, and activeProfile only when 
   await vm.save();
 
   assert.deepEqual(saves, [{ showHeader: false }, { activeProfile: "A" }]);
+});
+
+test("popup search scores a bidi-wrapped Hebrew name like the unwrapped name", () => {
+  const windowRoot = {};
+  loadBrowserScript(path.join(repoRoot, "js/index.js"), {
+    document: { addEventListener() {} },
+    window: windowRoot
+  });
+  const scoreText = windowRoot.ExtensityPopupInternals.scoreText;
+  const name = "\u05d7\u05d5\u05e1\u05dd \u05e4\u05e8\u05e1\u05d5\u05de\u05d5\u05ea";
+  const wrapped = "\u200e\u202b" + name + "\u202c\u200e";
+  const cases = [
+    [name, 1000],
+    [name.slice(0, 3), 600],
+    ["\u05e4\u05e8\u05e1\u05d5\u05de\u05d5\u05ea", 400],
+    ["\u05d7\u05d5\u05e1\u05df", 60]
+  ];
+
+  cases.forEach(([query, expected]) => {
+    assert.equal(scoreText(name, query), expected);
+    assert.equal(scoreText(wrapped, query), expected);
+    assert.equal(scoreText(name, "\u2067" + query + "\u2069"), expected);
+  });
+});
+
+test("names joined into one string are wrapped in first-strong isolates", () => {
+  const engineRoot = {};
+  loadBrowserScript(path.join(repoRoot, "js/engine.js"), {
+    ko: { extenders: {} },
+    window: engineRoot
+  });
+  const windowRoot = {};
+  loadBrowserScript(path.join(repoRoot, "js/dashboard.js"), {
+    _: { defer() {} },
+    document: { addEventListener(event, callback) { callback(); } },
+    ExtensityUtils: engineRoot.ExtensityUtils,
+    window: windowRoot
+  });
+  const summary = windowRoot.ExtensityDashboardInternals.selectionSummary;
+
+  assert.equal(summary([]), "No extensions selected");
+  assert.equal(summary(["b", "a", "c"]), "\u2068a\u2069, \u2068b\u2069 +1");
 });

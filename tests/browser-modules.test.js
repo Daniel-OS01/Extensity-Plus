@@ -4,6 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const { loadBrowserScript } = require("./helpers/load-browser-script");
+const { FakeDrive, createDevice, settle } = require("./helpers/sync-sim");
 
 const repoRoot = path.resolve(__dirname, "..");
 const storageStub = {
@@ -4157,4 +4158,46 @@ test("importing URL rules merges by id and never drops existing rules", async ()
   assert.equal(merged[1].urlPattern, "new.example");
   // ...and the new rule is appended.
   assert.equal(merged[2].name, "Added");
+});
+
+test("profile labels and icons do not read Object.prototype members", () => {
+  const observable = (initial) => {
+    let value = initial;
+    return function(next) {
+      if (arguments.length) {
+        value = next;
+      }
+      return value;
+    };
+  };
+  const root = {
+    ExtensityStorage: { uniqueArray: (items) => Array.from(new Set(items)) }
+  };
+  loadBrowserScript(path.join(repoRoot, "js/engine.js"), {
+    ko: { extenders: {}, observable, observableArray: observable, pureComputed: (read) => read },
+    window: root
+  });
+
+  ["constructor", "toString", "valueOf"].forEach((name) => {
+    const profile = new root.ProfileModel(name, [], { icon: "fa-rocket" });
+    assert.equal(profile.short_name(), name);
+    assert.equal(profile.icon(), "fa-rocket");
+    assert.equal(root.ExtensityPopupLabels.formatProfileBadgeLabel(name, "full", 4), name);
+  });
+  assert.equal(new root.ProfileModel("__base", []).short_name(), "Base");
+  assert.equal(new root.ProfileModel("__base", []).icon(), "fa-home");
+});
+
+test("background reports unknown profiles named like Object.prototype members", async () => {
+  const device = createDevice("A", new FakeDrive());
+  await settle(120);
+  for (const name of ["constructor", "toString", "valueOf", "__proto__"]) {
+    const applied = await device.send({ type: "APPLY_PROFILE", profileName: name });
+    assert.equal(applied.ok, false);
+    assert.equal(applied.error, "Unknown profile: " + name);
+  }
+  const assigned = await device.send({
+    type: "ASSIGN_EXTENSION_PROFILE", extensionId: "extaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", profileName: "constructor"
+  });
+  assert.equal(assigned.error, "Unknown profile: constructor");
 });

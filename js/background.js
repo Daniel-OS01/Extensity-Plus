@@ -1526,11 +1526,11 @@ importScripts(
    */
   async function runApplyProfile(profileName) {
     var current = await loadContext();
-    var targetProfile = current.profiles.map[profileName];
-
-    if (!targetProfile) {
+    if (!Object.prototype.hasOwnProperty.call(current.profiles.map, profileName)) {
       throw new Error("Unknown profile: " + profileName);
     }
+
+    var targetProfile = current.profiles.map[profileName];
 
     var alwaysOn = current.profiles.map.__always_on || [];
     var desiredIdSet = new Set(storage.uniqueArray(targetProfile.concat(alwaysOn)));
@@ -2346,10 +2346,10 @@ importScripts(
     });
 
     if (profileName) {
-      if (!map[profileName] || profileName.indexOf("__") === 0) {
+      if (!Object.prototype.hasOwnProperty.call(map, profileName) || profileName.indexOf("__") === 0) {
         throw new Error("Unknown profile: " + profileName);
       }
-      map[profileName] = storage.uniqueArray((map[profileName] || []).concat([extensionId]));
+      map[profileName] = storage.uniqueArray(map[profileName].concat([extensionId]));
     }
 
     await storage.saveProfiles(map);

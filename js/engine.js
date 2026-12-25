@@ -226,18 +226,19 @@
     };
   }
 
-  var reservedNames = {
+  // No prototype: user-supplied names such as "constructor" must not match inherited members.
+  var reservedNames = Object.assign(Object.create(null), {
     "__always_on": "Always On",
     "__base": "Base",
     "__favorites": "Favorites"
-  };
+  });
 
-  var reservedIcons = {
+  var reservedIcons = Object.assign(Object.create(null), {
     "__always_on": "fa-lightbulb-o",
     "__base": "fa-home",
     "__default": "fa-user-circle-o",
     "__favorites": "fa-star"
-  };
+  });
 
   function clampInteger(value, fallback, min, max) {
     var parsed = parseInt(value, 10);

@@ -39,6 +39,7 @@ document.addEventListener("DOMContentLoaded", function() {
     self.extensionProfileMembership = ko.observable({});
 
     self.version = ko.observable("");
+    var storedNames = [];
 
     self.checkWebStorePermission = function() {
       chrome.permissions.contains(
@@ -202,6 +203,9 @@ document.addEventListener("DOMContentLoaded", function() {
       self.opts.apply(state.options);
       self.ext.applyState(state.extensions);
       self.profiles.applyState(state.profiles);
+      storedNames = self.profiles.items().map(function(profile) {
+        return profile.name();
+      });
       self.decorateProfiles();
 
       self.profiles.items().forEach(function(profile) {
@@ -435,6 +439,12 @@ document.addEventListener("DOMContentLoaded", function() {
         return;
       }
 
+      var nameError = window.ExtensityEngine.profileNameError([name]);
+      if (nameError) {
+        self.error(nameError);
+        return;
+      }
+
       var existing = self.profiles.find(name);
       if (existing) {
         self.current_profile(existing);
@@ -585,8 +595,21 @@ document.addEventListener("DOMContentLoaded", function() {
     };
 
     self.save = function() {
+      var names = self.profiles.items().map(function(profile) {
+        return (profile.name() || "").trim();
+      });
+      var nameError = window.ExtensityEngine.profileNameError(names, storedNames);
+      if (nameError) {
+        self.error(nameError);
+        return;
+      }
+      self.profiles.items().forEach(function(profile, index) {
+        profile.name(names[index]);
+      });
+
       self.busy(true);
       ExtensityApi.saveProfiles(self.profiles.toMap(), self.profiles.toMeta()).then(function() {
+        self.error("");
         fadeOutMessage("save-result");
         return self.refresh();
       }).catch(function(error) {

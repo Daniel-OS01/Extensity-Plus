@@ -1187,8 +1187,34 @@
     isChromeWebStoreUrl: isChromeWebStoreUrl
   };
   root.fadeOutMessage = fadeOutMessage;
+  // storedNames are exempt from the "__" rule: such a profile is hidden from the
+  // list, so rejecting one that is already saved would block every later Save.
+  function profileNameError(names, storedNames) {
+    var seen = new Set();
+    var position = 0;
+    for (var i = 0; i < names.length; i++) {
+      var name = String(names[i] || "").trim();
+      var builtIn = Object.prototype.hasOwnProperty.call(reservedNames, name);
+      if (!builtIn) {
+        position += 1;
+      }
+      if (!name) {
+        return "Profile " + position + " in the list has an empty name. Enter a name before saving.";
+      }
+      if (seen.has(name)) {
+        return "More than one profile is named \"" + name + "\". Profile names must be unique.";
+      }
+      if (!builtIn && name.indexOf("__") === 0 && (storedNames || []).indexOf(name) === -1) {
+        return "The profile name \"" + name + "\" cannot start with \"__\", which is reserved.";
+      }
+      seen.add(name);
+    }
+    return null;
+  }
+
   root.ExtensityEngine = {
-    PROFILE_ICONS: PROFILE_ICONS
+    PROFILE_ICONS: PROFILE_ICONS,
+    profileNameError: profileNameError
   };
   root.ExtensityBrowserSync = {
     attachSyncRemoteUpdateListener: attachSyncRemoteUpdateListener,

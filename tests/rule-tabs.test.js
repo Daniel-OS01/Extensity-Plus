@@ -45,6 +45,7 @@ function createBrowser(syncOptions) {
   const browser = {
     alarms: [],
     disableCalls: 0,
+    getAllCalls: 0,
     extension: {
       enabled: false, icons: [], id: EXTENSION_ID, mayDisable: true, name: "Work", type: "extension"
     },
@@ -73,6 +74,7 @@ function createBrowser(syncOptions) {
       },
       management: {
         getAll(callback) {
+          browser.getAllCalls += 1;
           const reply = () => callback([{ ...browser.extension }]);
           if (managementGate) { managementGate.then(reply); } else { setImmediate(reply); }
         },
@@ -252,4 +254,25 @@ test("leaving the rule's site drops the tab's rule application", async () => {
   await worker.open(1, "https://other.example/");
   await worker.open(2, "chrome://settings/");
   assert.deepEqual(browser.session, {});
+});
+
+test("a navigation that matches no rule does not load the extensions", async () => {
+  const browser = createBrowser({});
+  const worker = browser.startWorker();
+  await settle();
+  const before = browser.getAllCalls;
+  await worker.open(1, "https://other.example/");
+  assert.equal(browser.getAllCalls, before);
+  assert.equal(browser.local.eventHistory, undefined);
+
+  await worker.open(1, SITE);
+  assert.ok(browser.getAllCalls > before);
+  assert.equal(browser.extension.enabled, true);
+});
+
+test("verbose history still records an evaluation that matches no rule", async () => {
+  const browser = createBrowser({ debugHistoryVerbose: true });
+  await browser.startWorker().open(1, "https://other.example/");
+  const records = browser.local.eventHistory.filter((entry) => entry.action === "url_rule_evaluation");
+  assert.deepEqual(records.map((entry) => entry.result), ["no_match"]);
 });

@@ -2680,19 +2680,37 @@ importScripts(
     cancelRuleEvaluation(tabId);
   }
 
+  async function recordRuleEvaluation(options, matchedEntries, result, url, tabId) {
+    var debugRecord = createDebugHistoryRecord({ options: options }, {
+      action: "url_rule_evaluation",
+      debug: {
+        matchedEntries: matchedEntries,
+        matchedRuleCount: storage.uniqueArray(matchedEntries.map(function(entry) { return entry.ruleId; })).length
+      },
+      event: "evaluation",
+      label: "URL rule evaluation",
+      result: result,
+      tabId: tabId,
+      triggeredBy: "rule",
+      url: url
+    });
+    if (debugRecord) {
+      await appendDebugHistoryRecords([debugRecord]);
+    }
+  }
+
   /**
    * Evaluates URL rules for a tab and applies the resulting extension state changes.
    * @param {string} url - The tab URL to evaluate.
    * @param {?number} tabId - The tab identifier used to track rule applications for close-time handling.
-   * @return {Object} The updated extension state.
    */
   async function evaluateRulesForUrl(url, tabId) {
-    var current = await loadContext();
+    // Most navigations match no rule, so the extension state is only built after a match.
+    var localState = await storage.loadLocalState();
     if (closedTabIds[tabId]) {
-      return buildState();
+      return;
     }
-    var analysis = urlRules.analyzeUrl(url, current.localState.urlRules);
-    var desired = analysis.finalChanges;
+    var desired = urlRules.analyzeUrl(url, localState.urlRules).finalChanges;
     var desiredEntries = Object.keys(desired).map(function(extensionId) {
       return {
         enabled: desired[extensionId].enabled,
@@ -2703,6 +2721,19 @@ importScripts(
         url: url
       };
     });
+
+    if (!desiredEntries.length) {
+      if (tabId != null) {
+        await clearRuleApplication(tabId);
+      }
+      await recordRuleEvaluation(await storage.loadSyncOptions(), [], "no_match", url, tabId);
+      return;
+    }
+
+    var current = await loadContext();
+    if (closedTabIds[tabId]) {
+      return;
+    }
     var itemMap = current.items.reduce(function(result, item) {
       result[item.id] = item;
       return result;
@@ -2711,37 +2742,13 @@ importScripts(
       var item = itemMap[entry.id];
       return item && item.type === "extension" && item.mayDisable && (!!item.enabled !== !!entry.enabled);
     });
-    var debugRecord = createDebugHistoryRecord(current, {
-      action: "url_rule_evaluation",
-      debug: {
-        matchedEntries: desiredEntries,
-        matchedRuleCount: storage.uniqueArray(desiredEntries.map(function(entry) { return entry.ruleId; })).length
-      },
-      event: "evaluation",
-      label: "URL rule evaluation",
-      result: !desiredEntries.length ? "no_match" : (!actualChanges.length ? "no_op" : "changed"),
-      tabId: tabId,
-      triggeredBy: "rule",
-      url: url
-    });
 
     if (tabId != null) {
-      if (desiredEntries.length) {
-        await saveRuleApplication(tabId, buildRuleApplication(desiredEntries, url, tabId));
-      } else {
-        await clearRuleApplication(tabId);
-      }
+      await saveRuleApplication(tabId, buildRuleApplication(desiredEntries, url, tabId));
     }
+    await recordRuleEvaluation(current.options, desiredEntries, actualChanges.length ? "changed" : "no_op", url, tabId);
 
-    if (debugRecord) {
-      await appendDebugHistoryRecords([debugRecord]);
-    }
-
-    if (!desiredEntries.length) {
-      return buildState();
-    }
-
-    return applyExtensionChanges(
+    await applyExtensionChanges(
       desiredEntries,
       { source: "rule", tabId: tabId, url: url },
       {

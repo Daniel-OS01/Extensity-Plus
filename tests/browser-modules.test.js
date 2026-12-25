@@ -4201,3 +4201,93 @@ test("background reports unknown profiles named like Object.prototype members", 
   });
   assert.equal(assigned.error, "Unknown profile: constructor");
 });
+
+function loadImportBackground(writes, stored = {}) {
+  const root = loadBackgroundModule({
+    ExtensityImportExport: loadBrowserScript(path.join(repoRoot, "js/import-export.js"), {
+      self: { ExtensityStorage: loadModule("js/storage.js").ExtensityStorage }
+    }).ExtensityImportExport,
+    ExtensityUrlRules: loadModule("js/url-rules.js").ExtensityUrlRules,
+    ExtensityStorage: {
+      loadLocalState: async () => ({ reminderQueue: [], urlRules: stored.urlRules || [] }),
+      saveLocalState: async (patch) => { writes.push(normalize(patch)); },
+      saveProfiles: async () => {},
+      saveSyncOptions: async () => { writes.push({ options: true }); },
+      makeId: (prefix) => `${prefix}-new`,
+      uniqueArray: (items) => Array.from(new Set(items || []))
+    }
+  });
+  return root.ExtensityBackground;
+}
+
+function fullBackup(overrides = {}) {
+  return {
+    version: "2.0.0",
+    exportScope: "full",
+    settings: {},
+    profiles: {},
+    aliases: { "ext-1": "Alias" },
+    groups: { g1: { color: "#123456", extensionIds: ["ext-1"], fixed: true, id: "g1", name: "Group" } },
+    groupOrder: ["g1"],
+    urlRules: [{ active: false, disableIds: ["ext-1"], enableIds: [], id: "r1", matchMethod: "regex", name: "Rule", timeout: 5, urlPattern: "a" }],
+    localState: {
+      eventHistory: [{ id: "e1", action: "x" }],
+      undoStack: [{ changes: [] }]
+    },
+    ...overrides
+  };
+}
+
+async function importAndReadLocalPatch(envelope) {
+  const writes = [];
+  // The later extension apply step fails on the stub; only the writes before it matter here.
+  await assert.rejects(loadImportBackground(writes).importBackup({ envelope }));
+  return writes.find((patch) => patch.urlRules);
+}
+
+test("full backup import round-trips valid entries unchanged", async () => {
+  const backup = fullBackup();
+  const patch = await importAndReadLocalPatch(normalize(backup));
+  assert.deepEqual(patch.aliases, backup.aliases);
+  assert.deepEqual(patch.groups, backup.groups);
+  assert.deepEqual(patch.groupOrder, backup.groupOrder);
+  assert.deepEqual(patch.urlRules, backup.urlRules);
+  assert.deepEqual(patch.eventHistory, backup.localState.eventHistory);
+  assert.deepEqual(patch.undoStack, backup.localState.undoStack);
+});
+
+test("full backup import drops malformed entries before writing", async () => {
+  const valid = fullBackup();
+  const junk = [null, 5, "x", []];
+  const patch = await importAndReadLocalPatch(fullBackup({
+    aliases: { "ext-1": "Alias", "ext-2": null, "ext-3": 4 },
+    groups: { ...valid.groups, bad: null, worse: "x" },
+    groupOrder: ["bad", "g1", "worse"],
+    urlRules: [...junk, ...valid.urlRules],
+    localState: {
+      eventHistory: [...junk, ...valid.localState.eventHistory],
+      undoStack: [...junk, ...valid.localState.undoStack]
+    }
+  }));
+  assert.deepEqual(patch.aliases, valid.aliases);
+  assert.deepEqual(patch.groups, valid.groups);
+  assert.deepEqual(patch.groupOrder, valid.groupOrder);
+  assert.deepEqual(patch.urlRules, valid.urlRules);
+  assert.deepEqual(patch.eventHistory, valid.localState.eventHistory);
+  assert.deepEqual(patch.undoStack, valid.localState.undoStack);
+});
+
+test("full backup import writes nothing when a rule cannot be normalized", async () => {
+  const writes = [];
+  const envelope = fullBackup({ urlRules: [{ name: 5 }] });
+  await assert.rejects(loadImportBackground(writes).importBackup({ envelope }), { name: "TypeError" });
+  assert.deepEqual(writes, []);
+});
+
+test("URL rules import survives null incoming and stored entries", async () => {
+  const writes = [];
+  const background = loadImportBackground(writes, { urlRules: [null, { id: "r0" }] });
+  const result = await background.mergeImportedUrlRules([null, { id: "r1" }]);
+  assert.equal(result.added, 1);
+  assert.deepEqual(writes[0].urlRules.map((rule) => rule.id), ["r0", "r1"]);
+});

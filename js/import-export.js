@@ -12,6 +12,23 @@
     return value && Object.prototype.toString.call(value) === "[object Object]";
   }
 
+  function objectEntries(list) {
+    return Array.isArray(list) ? list.filter(isObject) : [];
+  }
+
+  function filterValues(map, predicate) {
+    return Object.keys(isObject(map) ? map : {}).reduce(function(result, key) {
+      if (predicate(map[key])) {
+        result[key] = map[key];
+      }
+      return result;
+    }, {});
+  }
+
+  function isString(value) {
+    return typeof value === "string";
+  }
+
   function buildExtensionStateMap(extensions) {
     return extensions.reduce(function(result, extension) {
       if (!extension.mayDisable || extension.isApp) {
@@ -120,13 +137,16 @@
     }
 
     return {
-      aliases: envelope.aliases || {},
+      aliases: filterValues(envelope.aliases, isString),
       groupOrder: Array.isArray(envelope.groupOrder) ? envelope.groupOrder : [],
-      groups: envelope.groups || {},
-      localState: envelope.localState,
+      groups: filterValues(envelope.groups, isObject),
+      localState: Object.assign({}, envelope.localState, {
+        eventHistory: objectEntries(envelope.localState.eventHistory),
+        undoStack: objectEntries(envelope.localState.undoStack)
+      }),
       profiles: storage.normalizeProfileMap(envelope.profiles),
       settings: envelope.settings,
-      urlRules: Array.isArray(envelope.urlRules) ? envelope.urlRules : [],
+      urlRules: objectEntries(envelope.urlRules),
       version: envelope.version
     };
   }

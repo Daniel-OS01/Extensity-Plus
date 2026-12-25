@@ -2189,12 +2189,16 @@ importScripts(
    * @return {Promise<Object>} Counts of `added` and `updated` rules.
    */
   async function mergeImportedUrlRules(incoming) {
+    function isRuleObject(rule) {
+      return Object.prototype.toString.call(rule) === "[object Object]";
+    }
+
     var localState = await storage.loadLocalState();
-    var existing = Array.isArray(localState.urlRules) ? localState.urlRules : [];
-    var normalizedIncoming = urlRules.normalizeRules(Array.isArray(incoming) ? incoming : []);
+    var existing = Array.isArray(localState.urlRules) ? localState.urlRules.filter(isRuleObject) : [];
+    var normalizedIncoming = urlRules.normalizeRules(Array.isArray(incoming) ? incoming.filter(isRuleObject) : []);
     var byId = {};
     existing.forEach(function(rule) {
-      if (rule && rule.id) {
+      if (rule.id) {
         byId[rule.id] = true;
       }
     });
@@ -2202,7 +2206,7 @@ importScripts(
     var added = 0;
     var updated = 0;
     var merged = existing.map(function(rule) {
-      if (!rule || !rule.id) {
+      if (!rule.id) {
         return rule;
       }
       var replacement = normalizedIncoming.find(function(candidate) {
@@ -2262,6 +2266,8 @@ importScripts(
     }
 
     var envelope = parsed;
+    var importedGroups = normalizeGroups(envelope.groups);
+    var importedUrlRules = urlRules.normalizeRules(envelope.urlRules);
     var currentLocalState = await storage.loadLocalState();
 
     await Promise.all(currentLocalState.reminderQueue.map(function(item) {
@@ -2275,13 +2281,15 @@ importScripts(
     await storage.saveLocalState({
       aliases: envelope.aliases,
       bulkToggleRestore: [],
-      eventHistory: Array.isArray(envelope.localState.eventHistory) ? envelope.localState.eventHistory : [],
-      groupOrder: envelope.groupOrder,
-      groups: envelope.groups,
+      eventHistory: envelope.localState.eventHistory,
+      groupOrder: envelope.groupOrder.filter(function(groupId) {
+        return Object.prototype.hasOwnProperty.call(importedGroups.groups, groupId);
+      }),
+      groups: importedGroups.groups,
       recentlyUsed: Array.isArray(envelope.localState.recentlyUsed) ? envelope.localState.recentlyUsed : [],
       reminderQueue: [],
-      undoStack: Array.isArray(envelope.localState.undoStack) ? envelope.localState.undoStack : [],
-      urlRules: Array.isArray(envelope.urlRules) ? envelope.urlRules : [],
+      undoStack: envelope.localState.undoStack,
+      urlRules: importedUrlRules,
       usageCounters: envelope.localState.usageCounters || {}
     });
 
@@ -3259,6 +3267,7 @@ importScripts(
     focusOrCreateDashboardTab: focusOrCreateDashboardTab,
     isAppType: isAppType,
     loadExtensionMetadata: loadExtensionMetadata,
+    importBackup: importBackup,
     mergeImportedUrlRules: mergeImportedUrlRules,
     normalizeExtensions: normalizeExtensions,
     normalizeStoreUrl: normalizeStoreUrl,

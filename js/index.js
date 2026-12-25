@@ -203,6 +203,10 @@ document.addEventListener("DOMContentLoaded", function() {
     }
   }
 
+  function profilePills() {
+    return Array.prototype.slice.call(document.querySelectorAll("#profiles .keyboard-row"));
+  }
+
   function SearchViewModel() {
     var self = this;
     self.q = ko.observable("");
@@ -462,6 +466,12 @@ document.addEventListener("DOMContentLoaded", function() {
       profile.selectProfile = function() {
         self.setProfile(profile);
       };
+      profile.pillKeydown = function(data, event) {
+        self.handleProfileKeydown(profile, event);
+      };
+      profile.pillAriaLabel = ko.pureComputed(function() {
+        return profileTooltipText() + ", extensions: " + profile.itemCount();
+      });
       profile.profileTooltip = ko.pureComputed(function() {
         return profileTooltipText();
       });
@@ -721,7 +731,8 @@ document.addEventListener("DOMContentLoaded", function() {
 
       _.defer(function() {
         var searchInput = document.querySelector("#search input");
-        if (searchInput) { searchInput.focus(); }
+        // A pill holds focus here only after it was activated by keyboard: leave it there.
+        if (searchInput && profilePills().indexOf(document.activeElement) === -1) { searchInput.focus(); }
       });
     };
 
@@ -973,7 +984,7 @@ document.addEventListener("DOMContentLoaded", function() {
     self.setSortRecent = function() { self.setSortMode("recent"); };
 
     self.setProfile = function(profile) {
-      self.performAction(ExtensityApi.applyProfile(profile.name()));
+      return self.performAction(ExtensityApi.applyProfile(profile.name()));
     };
 
     self.toggleExtension = function(extension) {
@@ -1012,6 +1023,38 @@ document.addEventListener("DOMContentLoaded", function() {
         self.toggleExtension(item);
       }
       event.preventDefault();
+    };
+
+    self.handleProfileKeydown = function(profile, event) {
+      if (event.key === "ArrowDown") {
+        focusSiblingRow(event.currentTarget, 1);
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key === "ArrowUp") {
+        focusSiblingRow(event.currentTarget, -1);
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key !== " " && event.key !== "Enter") {
+        return;
+      }
+
+      event.preventDefault();
+      if (event.repeat) {
+        return;
+      }
+
+      var pillIndex = profilePills().indexOf(event.currentTarget);
+      self.setProfile(profile).then(function() {
+        // Applying a profile re-renders every pill, which drops focus to the body.
+        var pill = profilePills()[pillIndex];
+        if (pill && document.activeElement === document.body) {
+          pill.focus();
+        }
+      });
     };
 
     self.handleCompactRowKeydown = function(item, event) {

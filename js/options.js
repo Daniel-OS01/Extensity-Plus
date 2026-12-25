@@ -577,6 +577,7 @@ document.addEventListener("DOMContentLoaded", function() {
       self.driveConnectionReport(null);
       ExtensityApi.testDriveConnection().then(function(result) {
         self.driveConnectionReport(result && result.report ? result.report : null);
+        self.message("Connection test complete.");
         self.driveMessage("Connection test complete.");
       }).catch(function(err) {
         var msg = (err && err.message) || "Drive connection test failed.";
@@ -768,6 +769,8 @@ document.addEventListener("DOMContentLoaded", function() {
         return option.value;
       }).filter(Boolean);
       var payload = self.options.pickChanged(normalizeOptionState(self.options.toJS(), allowedProfiles));
+      // Cleared first so a repeated "Saved!" is a text change the live region announces.
+      self.message("");
       return self.performAction(ExtensityApi.saveOptions(payload)).then(function() {
         self.message("Saved!");
         fadeOutMessage("save-result");

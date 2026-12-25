@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="UTF-8" />
 <title>Extensity-Plus Dashboard</title>
@@ -38,8 +38,8 @@
   <div class="clear"></div>
 
   <section id="content">
-    <p class="status error" data-sbind="visible: error, text: error"></p>
-    <p class="status" data-sbind="visible: message, text: message"></p>
+    <p class="status error" role="alert" data-sbind="visible: error, text: error"></p>
+    <div role="status"><p class="status" data-sbind="visible: message, text: message"></p></div>
 
     <div class="permission-banner" data-sbind="visible: needsWebStorePermission">
       <i class="fa fa-exclamation-triangle" aria-hidden="true"></i>
@@ -48,13 +48,13 @@
     </div>
 
     <div class="dashboard-tabs">
-      <button type="button" title="View extension activity history" data-sbind="click: showTabHistory, css:{selected: historyTab}">Activity &amp; Log</button>
-      <button type="button" title="Manage extension groups and colors" data-sbind="click: showTabGroups, css:{selected: groupsTab}">Groups</button>
-      <button type="button" title="Manage automatic URL-based rules" data-sbind="click: showTabRules, css:{selected: rulesTab}">URL Rules</button>
-      <button type="button" title="Edit extension aliases" data-sbind="click: showTabAliases, css:{selected: aliasesTab}">Aliases</button>
-      <button type="button" title="Import and export extension data" data-sbind="click: showTabData, css:{selected: dataTab}">Import / Export</button>
-      <button type="button" title="Check browser sync status for settings and profiles" data-sbind="click: showTabSyncStatus, css:{selected: syncStatusTab}">Sync Status</button>
-      <button type="button" title="About Extensity-Plus" data-sbind="click: showTabAbout, css:{selected: aboutTab}">About</button>
+      <button type="button" title="View extension activity history" data-sbind="click: showTabHistory, css:{selected: historyTab}, attr:{'aria-pressed': historyTab || 'false'}">Activity &amp; Log</button>
+      <button type="button" title="Manage extension groups and colors" data-sbind="click: showTabGroups, css:{selected: groupsTab}, attr:{'aria-pressed': groupsTab || 'false'}">Groups</button>
+      <button type="button" title="Manage automatic URL-based rules" data-sbind="click: showTabRules, css:{selected: rulesTab}, attr:{'aria-pressed': rulesTab || 'false'}">URL Rules</button>
+      <button type="button" title="Edit extension aliases" data-sbind="click: showTabAliases, css:{selected: aliasesTab}, attr:{'aria-pressed': aliasesTab || 'false'}">Aliases</button>
+      <button type="button" title="Import and export extension data" data-sbind="click: showTabData, css:{selected: dataTab}, attr:{'aria-pressed': dataTab || 'false'}">Import / Export</button>
+      <button type="button" title="Check browser sync status for settings and profiles" data-sbind="click: showTabSyncStatus, css:{selected: syncStatusTab}, attr:{'aria-pressed': syncStatusTab || 'false'}">Sync Status</button>
+      <button type="button" title="About Extensity-Plus" data-sbind="click: showTabAbout, css:{selected: aboutTab}, attr:{'aria-pressed': aboutTab || 'false'}">About</button>
     </div>
 
     <section class="dashboard-section" data-sbind="visible: historyTab">
@@ -189,7 +189,7 @@
         <div class="card" data-sbind="css:{selected: isSelected}">
           <div class="card-row">
             <input type="text" placeholder="Rule name" aria-label="Rule name" data-sbind="value: name" />
-            <select data-sbind="value: matchMethod"><option value="wildcard">Wildcard</option><option value="regex">Regex</option></select>
+            <select aria-label="Match method" data-sbind="value: matchMethod"><option value="wildcard">Wildcard</option><option value="regex">Regex</option></select>
             <label><input type="checkbox" data-sbind="checked: active" /> Active</label>
             <button type="button" title="Remove this URL rule" data-sbind="click: $parent.removeRule">Remove</button>
           </div>
@@ -204,7 +204,7 @@
               <div class="card-row compact-controls">
                 <span class="rule-selection-summary" data-sbind="text: enableSummary"></span>
                 <input type="text" placeholder="Search extensions" aria-label="Search extensions to enable" data-sbind="value: enableFilter, valueUpdate:'afterkeydown'" />
-                <button type="button" title="Toggle enable list" data-sbind="click: toggleEnableList, text: enableToggleLabel"></button>
+                <button type="button" title="Toggle enable list" data-sbind="click: toggleEnableList, text: enableToggleLabel, attr:{'aria-expanded': showEnable || 'false'}"></button>
               </div>
               <div class="extension-grid tight-grid" data-sbind="visible: showEnable, foreach: filteredEnableExtensions">
                 <label>
@@ -218,7 +218,7 @@
               <div class="card-row compact-controls">
                 <span class="rule-selection-summary" data-sbind="text: disableSummary"></span>
                 <input type="text" placeholder="Search extensions" aria-label="Search extensions to disable" data-sbind="value: disableFilter, valueUpdate:'afterkeydown'" />
-                <button type="button" title="Toggle disable list" data-sbind="click: toggleDisableList, text: disableToggleLabel"></button>
+                <button type="button" title="Toggle disable list" data-sbind="click: toggleDisableList, text: disableToggleLabel, attr:{'aria-expanded': showDisable || 'false'}"></button>
               </div>
               <div class="extension-grid tight-grid" data-sbind="visible: showDisable, foreach: filteredDisableExtensions">
                 <label>
@@ -259,7 +259,7 @@
       </div>
       <p class="event-meta" data-sbind="text: driveSyncStatusLabel"></p>
       <div class="field drive-conflict-panel" data-sbind="visible: driveConflictVisible">
-        <p class="status error" data-sbind="text: driveConflictSummary"></p>
+        <p class="status error" role="alert" data-sbind="text: driveConflictSummary"></p>
         <div class="drive-conflict-duplicates" data-sbind="visible: driveConflictHasDuplicates, foreach: driveConflictDuplicateFiles">
           <div class="drive-status-row">
             <span class="drive-status-value event-meta" data-sbind="text: name"></span>

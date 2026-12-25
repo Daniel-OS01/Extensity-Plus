@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="UTF-8" />
 <title>Extensity-Plus Options</title>
@@ -21,7 +21,7 @@
   <section id="header">
     <div class="tabs">
       <h1>
-        <img src="images/icon48.png" />
+        <img src="images/icon48.png" alt="" />
         Extensity-Plus
         <span class="version-chip" data-sbind="visible: version, text: version"></span>
         Options
@@ -37,7 +37,7 @@
   <div class="clear"></div>
 
   <section id="content">
-    <p class="status error" data-sbind="visible: error, text: error"></p>
+    <p class="status error" role="alert" data-sbind="visible: error, text: error"></p>
     <div class="permission-banner" data-sbind="visible: needsWebStorePermission">
       <i class="fa fa-exclamation-triangle" aria-hidden="true"></i>
       <span>Grant Chrome Web Store access to enable extension metadata and store links.</span>
@@ -208,7 +208,7 @@
           </div>
         </div>
         <div class="field drive-conflict-panel" data-sbind="visible: driveConflictVisible">
-          <p class="status error" data-sbind="text: driveConflictSummary"></p>
+          <p class="status error" role="alert" data-sbind="text: driveConflictSummary"></p>
           <div class="drive-conflict-duplicates" data-sbind="visible: driveConflictHasDuplicates, foreach: driveConflictDuplicateFiles">
             <div class="drive-status-row">
               <span class="drive-status-value event-meta" data-sbind="text: name"></span>
@@ -265,7 +265,7 @@
     <div class="footer-actions page-actions">
       <button id="save" type="button" title="Save option changes" data-sbind="click: save">Save</button>
       <a href="#" id="close" title="Close options without saving more changes" data-sbind="click: close">Close</a>
-      <span id="save-result" class="hidden" data-sbind="text: message"></span>
+      <span id="save-result" class="hidden" role="status" data-sbind="text: message"></span>
     </div>
   </section>
 </section>

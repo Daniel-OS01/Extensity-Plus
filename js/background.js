@@ -1820,11 +1820,10 @@ importScripts(
         return enqueueOperation(function() { return appendDriveAudit(payload); });
       },
       clearTransaction: clearDriveTransaction,
+      runExclusive: enqueueOperation,
       saveBackup: saveDriveBackup,
       saveDriveMeta: saveDriveMeta,
-      savePatches: function(patches) {
-        return enqueueOperation(function() { return applyDrivePatches(patches); });
-      },
+      savePatches: applyDrivePatches,
       savePendingConflict: saveDrivePendingConflict,
       saveSyncOptions: function(patch) {
         return storage.saveSyncOptions(patch);

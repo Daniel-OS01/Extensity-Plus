@@ -148,3 +148,28 @@ test("importing a backup and restoring a Drive backup finish", async (t) => {
   assert.equal(restored.backupId, "backup-1");
   await within(device.ok(toggle(SECOND)), 1000);
 });
+
+test("an edit queued before a Drive write is kept", async (t) => {
+  const drive = new FakeDrive();
+  const other = createDevice("B", drive);
+  t.after(() => other.stopTimers());
+  const device = await startDevice(t, drive);
+  const options = { driveSync: true, driveTimeBasedSync: false };
+  await device.ok({ options, type: "SAVE_OPTIONS" });
+  await other.ok({ options, type: "SAVE_OPTIONS" });
+  await device.ok({ alias: "One", extensionId: FIRST, type: "SAVE_ALIAS" });
+  await device.ok({ type: "SYNC_DRIVE" });
+  await other.ok({ type: "SYNC_DRIVE" });
+  await other.ok({ alias: "Two", extensionId: SECOND, type: "SAVE_ALIAS" });
+  await other.ok({ type: "SYNC_DRIVE" });
+
+  const release = blockSetEnabled(device);
+  const pending = [device.ok(toggle(FIRST)), device.ok({ alias: "Three", extensionId: THIRD, type: "SAVE_ALIAS" })];
+  await settle();
+  const syncing = device.ok({ type: "SYNC_DRIVE" });
+  await settle(200);
+  release();
+  await Promise.all(pending);
+  assert.equal((await syncing).result.status, "merged");
+  assert.deepEqual(await device.local("aliases"), { [FIRST]: "One", [SECOND]: "Two", [THIRD]: "Three" });
+});

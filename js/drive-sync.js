@@ -2635,7 +2635,7 @@
   /**
    * Synchronize configured extension data with its Google Drive app data file.
    * Supports pull, push, and bidirectional merge flows with conflict detection, previews, failsafe checks, backups, and transaction tracking.
-   * @param {Object} [options] - Synchronization settings, including required `loadContext`, `savePatches`, `saveDriveMeta`, and `saveSyncOptions` callbacks and optional conflict, backup, transaction, and audit callbacks.
+   * @param {Object} [options] - Synchronization settings, including required `loadContext`, `savePatches`, `saveDriveMeta`, and `saveSyncOptions` callbacks and optional conflict, backup, transaction, audit, and `runExclusive` callbacks.
    * @return {Object} The synchronization status, changes, conflicts, and associated Drive file ID.
    * @throws {Error} If Drive authentication or configuration is invalid, required callbacks are missing, or synchronization fails.
    */
@@ -2670,6 +2670,7 @@
     var saveTransaction = config.saveTransaction;
     var clearTransaction = config.clearTransaction;
     var appendAudit = config.appendAudit;
+    var runExclusive = config.runExclusive || function(operation) { return operation(); };
     if (
       typeof loadContext !== "function"
       || typeof savePatches !== "function"
@@ -3012,11 +3013,14 @@
         }
       }
       if (localDiffers) {
-        await assertLocalUnchanged(localFingerprint);
-        localWriteStarted = true;
-        await savePatches(buildPatchesFromEnvelope(localResultEnvelope, categoryFlags), {
-          direction: direction === "pull" ? "pull" : "merge",
-          source: "drive"
+        // One exclusive step: an edit saved between the check and the write would be overwritten.
+        await runExclusive(async function() {
+          await assertLocalUnchanged(localFingerprint);
+          localWriteStarted = true;
+          await savePatches(buildPatchesFromEnvelope(localResultEnvelope, categoryFlags), {
+            direction: direction === "pull" ? "pull" : "merge",
+            source: "drive"
+          });
         });
         transaction.phase = "local_written";
         if (typeof saveTransaction === "function") {

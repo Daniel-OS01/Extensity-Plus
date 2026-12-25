@@ -2717,6 +2717,31 @@
       }));
     }
 
+    var journalOpen = false;
+    var localWriteStarted = false;
+
+    /**
+     * Stops the run when local data changed after it was read, so that writing the merge
+     * result cannot overwrite the newer edit.
+     * @param {string} expectedFingerprint - Fingerprint of the local envelope the run started from.
+     * @throws {Error} With code `drive_concurrent_update` when the local data changed.
+     */
+    async function assertLocalUnchanged(expectedFingerprint) {
+      var latest = await loadContext();
+      var latestOptions = latest.options || {};
+      var latestEnvelope = buildEnvelope(
+        latest,
+        normalizeCategoryFlags(latestOptions.driveSyncCategories),
+        latestOptions.syncWriterId || ""
+      );
+      if (envelopeFingerprint(latestEnvelope) !== expectedFingerprint) {
+        throw createDriveError(
+          "drive_concurrent_update",
+          "Local data changed while synchronization was running. Please retry."
+        );
+      }
+    }
+
     try {
       var driveMeta = normalizeDriveMeta(context.localState.driveSyncMeta);
       var discoveredFile = await findDriveFile(requestDriveApi);
@@ -2876,6 +2901,16 @@
             await saveDriveMeta(settledMeta);
           }
         }
+        if (!config.preview) {
+          // Both sides already match, so an older journal has nothing left to recover and
+          // would only roll back later edits on the next start.
+          if (typeof savePendingConflict === "function") {
+            await savePendingConflict(null);
+          }
+          if (typeof clearTransaction === "function") {
+            await clearTransaction();
+          }
+        }
         return buildSyncResult("noop", { fileId: driveMeta.fileId });
       }
 
@@ -2936,6 +2971,8 @@
         });
       }
 
+      var localFingerprint = envelopeFingerprint(localEnvelope);
+      await assertLocalUnchanged(localFingerprint);
       var backupRef = null;
       if (typeof saveBackup === "function") {
         backupRef = await saveBackup({
@@ -2959,6 +2996,7 @@
         startedAt: nowMs()
       };
       if (typeof saveTransaction === "function") {
+        journalOpen = true;
         await saveTransaction(transaction);
       }
 
@@ -2974,6 +3012,8 @@
         }
       }
       if (localDiffers) {
+        await assertLocalUnchanged(localFingerprint);
+        localWriteStarted = true;
         await savePatches(buildPatchesFromEnvelope(localResultEnvelope, categoryFlags), {
           direction: direction === "pull" ? "pull" : "merge",
           source: "drive"
@@ -3021,6 +3061,21 @@
         reason: reason
       });
     } catch (error) {
+      if (
+        journalOpen
+        && !localWriteStarted
+        && !(error && error.code === "drive_verification_failed")
+        && typeof clearTransaction === "function"
+      ) {
+        // Nothing local was written, so replaying the backup could only undo later edits.
+        try {
+          await clearTransaction();
+        } catch (clearError) {
+          if (root.ExtensityLogger && typeof root.ExtensityLogger.warn === "function") {
+            root.ExtensityLogger.warn("drive_journal_clear_failed", { message: clearError && clearError.message });
+          }
+        }
+      }
       if (error && error.code === "auth" && token) {
         await clearDriveAuthToken(token);
       }

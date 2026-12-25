@@ -149,7 +149,8 @@ test("importing a backup and restoring a Drive backup finish", async (t) => {
   await within(device.ok(toggle(SECOND)), 1000);
 });
 
-test("an edit queued before a Drive write is kept", async (t) => {
+// Two devices share one alias, then the other one adds a second alias to Drive.
+async function startWithRemoteEdit(t) {
   const drive = new FakeDrive();
   const other = createDevice("B", drive);
   t.after(() => other.stopTimers());
@@ -162,6 +163,11 @@ test("an edit queued before a Drive write is kept", async (t) => {
   await other.ok({ type: "SYNC_DRIVE" });
   await other.ok({ alias: "Two", extensionId: SECOND, type: "SAVE_ALIAS" });
   await other.ok({ type: "SYNC_DRIVE" });
+  return device;
+}
+
+test("an edit queued before a Drive write is kept", async (t) => {
+  const device = await startWithRemoteEdit(t);
 
   const release = blockSetEnabled(device);
   const pending = [device.ok(toggle(FIRST)), device.ok({ alias: "Three", extensionId: THIRD, type: "SAVE_ALIAS" })];
@@ -171,5 +177,68 @@ test("an edit queued before a Drive write is kept", async (t) => {
   release();
   await Promise.all(pending);
   assert.equal((await syncing).result.status, "merged");
+  assert.deepEqual(await device.local("aliases"), { [FIRST]: "One", [SECOND]: "Two", [THIRD]: "Three" });
+});
+
+test("the recovery journal is closed while a Drive write waits behind a permission prompt", async (t) => {
+  const device = await startWithRemoteEdit(t);
+  const release = blockSetEnabled(device);
+  const pending = device.ok(toggle(FIRST));
+  await settle();
+  const syncing = device.ok({ type: "SYNC_DRIVE" });
+  await settle(200);
+  const journal = await device.local("driveSyncTxn");
+  const aliases = await device.local("aliases");
+  release();
+  await Promise.all([pending, syncing]);
+
+  assert.deepEqual(aliases, { [FIRST]: "One" }, "the write must still be waiting");
+  assert.equal(journal, null);
+});
+
+test("the recovery journal is closed while the audit of a finished Drive sync waits", async (t) => {
+  const device = await startWithRemoteEdit(t);
+  const area = device.chrome.storage.local;
+  const originalSet = area.set;
+  let release;
+  let pending;
+  area.set = function(values, callback) {
+    if (values.aliases && !release) {
+      // Queued behind the running Drive write and ahead of its audit.
+      release = blockSetEnabled(device);
+      pending = device.ok(toggle(THIRD));
+    }
+    return originalSet.call(area, values, callback);
+  };
+  const syncing = device.ok({ type: "SYNC_DRIVE" });
+  await settle(200);
+  const journal = await device.local("driveSyncTxn");
+  const aliases = await device.local("aliases");
+  const audits = (await device.local("eventHistory")).filter((entry) => entry.action === "drive_sync").length;
+  release();
+  await Promise.all([pending, syncing]);
+  const auditsAfter = (await device.local("eventHistory")).filter((entry) => entry.action === "drive_sync").length;
+
+  assert.deepEqual(aliases, { [FIRST]: "One", [SECOND]: "Two" });
+  assert.equal(auditsAfter, audits + 1, "the audit must have been waiting");
+  assert.equal(journal, null);
+});
+
+test("an edit sent while the Drive result is being written is kept", async (t) => {
+  const device = await startWithRemoteEdit(t);
+  const area = device.chrome.storage.local;
+  const originalSet = area.set;
+  let pending;
+  area.set = function(values, callback) {
+    if (values.aliases && values.aliases[SECOND] && !pending) {
+      pending = device.ok({ alias: "Three", extensionId: THIRD, type: "SAVE_ALIAS" });
+      setTimeout(() => originalSet.call(area, values, callback), 100);
+      return;
+    }
+    originalSet.call(area, values, callback);
+  };
+  await device.ok({ type: "SYNC_DRIVE" });
+  await pending;
+
   assert.deepEqual(await device.local("aliases"), { [FIRST]: "One", [SECOND]: "Two", [THIRD]: "Three" });
 });

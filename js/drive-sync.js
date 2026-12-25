@@ -3013,9 +3013,17 @@
         }
       }
       if (localDiffers) {
+        // The exclusive step can wait behind other operations. Recovery after a stop in that wait
+        // would roll back what they saved, so the journal is closed until the write itself.
+        if (typeof clearTransaction === "function") {
+          await clearTransaction();
+        }
         // One exclusive step: an edit saved between the check and the write would be overwritten.
         await runExclusive(async function() {
           await assertLocalUnchanged(localFingerprint);
+          if (typeof saveTransaction === "function") {
+            await saveTransaction(transaction);
+          }
           localWriteStarted = true;
           await savePatches(buildPatchesFromEnvelope(localResultEnvelope, categoryFlags), {
             direction: direction === "pull" ? "pull" : "merge",
@@ -3037,6 +3045,10 @@
       if (typeof savePendingConflict === "function") {
         await savePendingConflict(null);
       }
+      // Closed before the audit, which can wait: recovery would undo the finished sync.
+      if (typeof clearTransaction === "function") {
+        await clearTransaction();
+      }
       var changedCategoryIds = remoteSummary.concat(localSummary).filter(function(entry) {
         return entry.added || entry.deleted || entry.changed;
       }).map(function(entry) {
@@ -3054,9 +3066,6 @@
           status: status,
           trigger: trigger
         });
-      }
-      if (typeof clearTransaction === "function") {
-        await clearTransaction();
       }
       return buildSyncResult(status, {
         changes: remoteSummary.concat(localSummary),

@@ -298,6 +298,9 @@ document.addEventListener("DOMContentLoaded", function() {
         self.message(ExtensityUtils.importSuccessMessage(payload.importScope));
         fadeOutMessage("save-result");
       }).catch(function(error) {
+        if (error.state) {
+          self.applyState(error.state);
+        }
         self.error(error.message);
       }).finally(function() {
         self.busy(false);
@@ -745,6 +748,9 @@ document.addEventListener("DOMContentLoaded", function() {
         }
         return payload;
       }).catch(function(error) {
+        if (error.state) {
+          self.applyState(error.state);
+        }
         self.error(error.message);
         throw error;
       }).finally(function() {

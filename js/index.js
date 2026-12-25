@@ -734,6 +734,9 @@ document.addEventListener("DOMContentLoaded", function() {
           self.applyState(payload.state);
         }
       }).catch(function(error) {
+        if (error.state) {
+          self.applyState(error.state);
+        }
         self.error(error.message);
       }).finally(function() {
         self.busy(false);

@@ -1319,6 +1319,33 @@ importScripts(
     };
   }
 
+  /**
+   * Builds the error that reports every extension change Chrome refused.
+   * @param {Array} failures - Failed changes as `{ change, reason }`.
+   * @param {number} attempted - How many changes were attempted.
+   * @return {Error} Error with code `extension_changes_failed`.
+   */
+  function createExtensionChangesError(failures, attempted) {
+    var details = failures.map(function(failure) {
+      var reason = failure.reason && failure.reason.message ? failure.reason.message : String(failure.reason);
+      return failure.change.name + " (" + reason + ")";
+    });
+    var error = new Error(
+      failures.length + " of " + attempted + " extension changes failed: " + details.join("; ")
+    );
+    error.code = "extension_changes_failed";
+    return error;
+  }
+
+  /**
+   * Applies extension changes and records the ones Chrome accepted.
+   * @param {Array} desiredChanges - Entries with an extension id and the wanted `enabled` value.
+   * @param {Object} context - Operation context carrying `source`.
+   * @param {Object} config - `action`, `historyRecords`, `pushUndo`, `localPatch`, `syncPatch`, and
+   *   `partialLocalPatch(failedIds)`, which replaces `localPatch` when only some changes succeed.
+   * @return {Promise<Object>} The rebuilt state.
+   * @throws {Error} With code `extension_changes_failed` and the rebuilt `state` when any change fails.
+   */
   async function applyExtensionChanges(desiredChanges, context, config) {
     var options = config || {};
     var current = await loadContext();
@@ -1377,17 +1404,36 @@ importScripts(
       return buildState();
     }
 
+    var outcomes = await Promise.allSettled(changes.map(function(change) {
+      return setExtensionEnabled(change.id, change.enabled);
+    }));
+    var applied = changes.filter(function(change, index) {
+      return outcomes[index].status === "fulfilled";
+    });
+    var failures = changes.map(function(change, index) {
+      return { change: change, reason: outcomes[index].reason };
+    }).filter(function(entry, index) {
+      return outcomes[index].status === "rejected";
+    });
+    var failedIds = failures.map(function(failure) { return failure.change.id; });
+    var failureError = failures.length ? createExtensionChangesError(failures, changes.length) : null;
+
+    if (!applied.length) {
+      failureError.state = await buildState();
+      throw failureError;
+    }
+
     var localPatch = {
       eventHistory: appendActivityHistory(
         current.options,
         current.localState.eventHistory,
-        extraHistoryRecords.concat(history.createRecords(changes, Object.assign({}, context || {}, {
+        extraHistoryRecords.concat(history.createRecords(applied, Object.assign({}, context || {}, {
           action: options.action || (context && context.source) || "manual",
           debugVerbose: !!current.options.debugHistoryVerbose
         })))
       )
     };
-    var usage = applyUsageMetrics(current.localState, changes, context);
+    var usage = applyUsageMetrics(current.localState, applied, context);
     localPatch.recentlyUsed = usage.recentlyUsed;
     localPatch.usageCounters = usage.usageCounters;
 
@@ -1395,30 +1441,31 @@ importScripts(
       localPatch.undoStack = pushUndoEntry(
         current.localState.undoStack,
         options.action || context.source,
-        buildSnapshot(current.items)
+        buildSnapshot(current.items.filter(function(item) {
+          return failedIds.indexOf(item.id) === -1;
+        }))
       );
     }
 
-    await Promise.all(changes.map(function(change) {
-      return setExtensionEnabled(change.id, change.enabled);
-    }));
-
     localPatch.reminderQueue = await reminders.syncReminderQueue(
       current.localState.reminderQueue,
-      changes,
+      applied,
       current.options,
       context
     );
 
-    if (options.localPatch) {
-      Object.keys(options.localPatch).forEach(function(key) {
-        localPatch[key] = options.localPatch[key];
-      });
-    }
+    var callerPatch = failures.length && options.partialLocalPatch
+      ? options.partialLocalPatch(failedIds)
+      : options.localPatch;
+    Object.assign(localPatch, callerPatch);
 
     await storage.saveLocalState(localPatch);
     if (options.syncPatch) {
       await storage.saveSyncOptions(options.syncPatch);
+    }
+    if (failureError) {
+      failureError.state = await buildState();
+      throw failureError;
     }
     return buildState();
   }
@@ -1436,6 +1483,9 @@ importScripts(
         {
           action: "toggle_all_restore",
           localPatch: { bulkToggleRestore: [] },
+          partialLocalPatch: function(failedIds) {
+            return { bulkToggleRestore: failedIds };
+          },
           syncPatch: { activeProfile: null }
         }
       );
@@ -1532,6 +1582,10 @@ importScripts(
         localPatch: {
           bulkToggleRestore: [],
           undoStack: undoStack
+        },
+        // Keep the entry until it is fully restored, so undo can be retried.
+        partialLocalPatch: function() {
+          return {};
         },
         pushUndo: false,
         syncPatch: { activeProfile: null }
@@ -1670,7 +1724,15 @@ importScripts(
       });
       return false;
     }
-    await importBackup({ envelope: backup.localBackup });
+    try {
+      await importBackup({ envelope: backup.localBackup });
+    } catch (error) {
+      if (error.code !== "extension_changes_failed") {
+        throw error;
+      }
+      // The data is already restored. Leaving the transaction open would import it again on every worker start.
+      logger.error("drive_recovery_extension_changes_failed", { message: error.message });
+    }
     await storage.saveLocalState({
       drivePendingConflict: {
         at: Date.now(),
@@ -2390,7 +2452,16 @@ importScripts(
     if (!backup || !backup.localBackup) {
       throw new Error("No Drive sync backup is available to restore.");
     }
-    var restored = await importBackup({ envelope: backup.localBackup });
+    var restored;
+    try {
+      restored = await importBackup({ envelope: backup.localBackup });
+    } catch (error) {
+      if (error.code === "extension_changes_failed") {
+        await storage.saveLocalState({ drivePendingConflict: null, driveSyncTxn: null });
+        error.state = await buildState();
+      }
+      throw error;
+    }
     await storage.saveLocalState({ drivePendingConflict: null, driveSyncTxn: null });
     return {
       backupId: backup.id,
@@ -2970,7 +3041,8 @@ importScripts(
       sendResponse({
         code: (error && error.code) || null,
         error: error.message,
-        ok: false
+        ok: false,
+        state: (error && error.state) || null
       });
     });
     return true;

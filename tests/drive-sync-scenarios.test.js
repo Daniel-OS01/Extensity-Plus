@@ -813,6 +813,16 @@ test("a browser start arms the startup sync", async () => {
   assert.ok(a.alarms[STARTUP_ALARM], "startup sync was not scheduled");
 });
 
+test("an extension install or update arms the startup sync", async () => {
+  const drive = new FakeDrive();
+  let a = await boot("A", drive, SCHEDULED_SYNC);
+  a = await a.restart();
+  assert.equal(a.alarms[STARTUP_ALARM], undefined);
+  a.chrome.runtime.onInstalled._fns.forEach((fn) => fn());
+  await settle(120);
+  assert.ok(a.alarms[STARTUP_ALARM], "startup sync was not scheduled");
+});
+
 test("a worker restart creates a missing periodic alarm and replaces a stale one", async () => {
   const drive = new FakeDrive();
   let a = await boot("A", drive, SCHEDULED_SYNC);
@@ -856,4 +866,27 @@ test("a save from a page opened earlier keeps the newer active profile and profi
   assert.equal(options.showHeader, false);
   assert.equal(options.activeProfile, "A");
   assert.equal(options.profileMeta.A.color, "#222222");
+});
+
+test("a local save that fails after the merge started writing keeps the recovery journal", async () => {
+  const drive = new FakeDrive();
+  const a = await boot("A", drive);
+  const b = await boot("B", drive);
+  await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One" } });
+  await sync(a);
+  const area = b.chrome.storage.local;
+  const originalSet = area.set;
+  let refused = 0;
+  area.set = (values, cb) => {
+    if (values.aliases !== undefined) {
+      refused += 1;
+      throw new Error("storage refused the aliases");
+    }
+    return originalSet.call(area, values, cb);
+  };
+  const failed = await sync(b);
+  area.set = originalSet;
+  assert.equal(refused, 1, "the merge never wrote locally: " + describeResult(failed));
+  assert.match(failed.error, /storage refused the aliases/);
+  assert.ok(local(b, "driveSyncTxn"), "the recovery journal was discarded after a partial local write");
 });

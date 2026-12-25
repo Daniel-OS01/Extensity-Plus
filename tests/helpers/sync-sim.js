@@ -272,6 +272,13 @@ function createDevice(name, drive, config = {}) {
     self: self,
     setTimeout(fn, ms) { const id = setTimeout(fn, ms); id.unref(); timers.push(id); return id; }
   };
+  if (config.localStorage) {
+    const legacy = Object.assign({}, config.localStorage);
+    sandbox.localStorage = {
+      getItem(key) { return Object.prototype.hasOwnProperty.call(legacy, key) ? legacy[key] : null; },
+      removeItem(key) { delete legacy[key]; }
+    };
+  }
   sandbox.globalThis = self;
   vm.createContext(sandbox);
   const bg = path.join(repoRoot, "js", "background.js");

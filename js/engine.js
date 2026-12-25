@@ -205,12 +205,14 @@
       self[key] = ko.observable(state[key]);
     });
     self.drivePendingConflict = ko.observable(state.drivePendingConflict || null);
+    var appliedOptions = root.ExtensityStorage.clone(state);
 
     self.apply = function(nextState) {
       var merged = root.ExtensityStorage.mergeDefaults(defaults, nextState || {});
       self.keys.forEach(function(key) {
         self[key](merged[key]);
       });
+      appliedOptions = root.ExtensityStorage.clone(merged);
       self.drivePendingConflict(nextState && nextState.drivePendingConflict || null);
     };
 
@@ -221,8 +223,23 @@
       }, {});
     };
 
+    /**
+     * Keeps only the options that differ from the state last applied to the page.
+     * A page can be older than storage, so saving an unchanged value could revert newer state.
+     * @param {Object} options - Current option values.
+     * @return {Object} The changed option values.
+     */
+    self.pickChanged = function(options) {
+      return self.keys.reduce(function(result, key) {
+        if (JSON.stringify(options[key]) !== JSON.stringify(appliedOptions[key])) {
+          result[key] = options[key];
+        }
+        return result;
+      }, {});
+    };
+
     self.save = function() {
-      return ExtensityApi.saveOptions(self.toJS());
+      return ExtensityApi.saveOptions(self.pickChanged(self.toJS()));
     };
   }
 

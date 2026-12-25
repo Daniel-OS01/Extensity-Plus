@@ -4291,3 +4291,102 @@ test("URL rules import survives null incoming and stored entries", async () => {
   assert.equal(result.added, 1);
   assert.deepEqual(writes[0].urlRules.map((rule) => rule.id), ["r0", "r1"]);
 });
+
+// Loads a page script with the real engine, storage defaults and Knockout. Only the message
+// channel is stubbed, so saves are recorded exactly as the background would receive them.
+async function openPageWithRecordingApi(script, state) {
+  const ko = require("../js/libs/knockout-3.5.1.js");
+  const saves = [];
+  const event = { addListener() {} };
+  const chrome = {
+    permissions: { contains(descriptor, callback) { callback(true); } },
+    runtime: {
+      lastError: null,
+      onMessage: event,
+      sendMessage(message, callback) {
+        if (message.type === "SAVE_OPTIONS") {
+          saves.push(normalize(message.options));
+        }
+        callback({ ok: true, payload: { state } });
+      }
+    },
+    storage: {
+      local: { get(keys, callback) { callback({}); }, set(values, callback) { if (callback) { callback(); } } },
+      onChanged: event
+    },
+    tabs: { create() {} }
+  };
+  const windowRoot = { addEventListener() {}, close() {}, location: { hash: "" } };
+  const element = {
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    classList: { add() {}, remove() {}, toggle() {} },
+    className: "",
+    setAttribute() {},
+    style: { setProperty() {} }
+  };
+  let domReady = null;
+  let pageVm = null;
+  const globals = {
+    _: Object.assign((items) => ({ find: (predicate) => (items || []).find(predicate) }), {
+      defer(fn) { fn(); },
+      delay(fn) { fn(); }
+    }),
+    chrome,
+    document: {
+      addEventListener(name, callback) { if (name === "DOMContentLoaded") { domReady = callback; } },
+      body: element,
+      documentElement: element,
+      getElementById() { return null; },
+      querySelectorAll() { return []; }
+    },
+    ko: Object.assign(Object.create(ko), {
+      applyBindings(vm) { pageVm = vm; },
+      bindingProvider: {},
+      secureBindingsProvider: function() {}
+    }),
+    window: windowRoot
+  };
+
+  loadBrowserScript(path.join(repoRoot, "js/storage.js"), { ...globals, self: windowRoot, window: windowRoot });
+  loadBrowserScript(path.join(repoRoot, "js/engine.js"), globals);
+  loadBrowserScript(path.join(repoRoot, "js/" + script), { ...windowRoot, ...globals });
+  domReady();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return { saves, vm: pageVm };
+}
+
+function stalePageState() {
+  return {
+    extensions: [],
+    localState: {},
+    options: { activeProfile: "Z", profileDisplay: "landscape", profileMeta: { A: { color: "#111111" } }, sortMode: "recent", viewMode: "list" },
+    profiles: { items: [{ items: [], name: "A" }, { items: [], name: "Z" }], localProfiles: false }
+  };
+}
+
+test("popup view and sort buttons save only their own setting", async () => {
+  const { saves, vm } = await openPageWithRecordingApi("index.js", stalePageState());
+
+  vm.toggleViewMode();
+  vm.setSortMode("alpha");
+
+  assert.deepEqual(saves, [{ viewMode: "grid" }, { sortMode: "alpha" }]);
+});
+
+test("profiles page layout buttons save only the layout setting", async () => {
+  const { saves, vm } = await openPageWithRecordingApi("profiles.js", stalePageState());
+
+  await vm.setLayoutPortrait();
+
+  assert.deepEqual(saves, [{ profileDisplay: "portrait" }]);
+});
+
+test("dashboard Drive settings save only the fields edited on the page", async () => {
+  const { saves, vm } = await openPageWithRecordingApi("dashboard.js", stalePageState());
+
+  vm.options.driveSyncOnStartup(true);
+  vm.saveDriveSettings();
+
+  assert.deepEqual(saves, [{ driveSyncOnStartup: true }]);
+});

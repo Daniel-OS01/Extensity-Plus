@@ -378,14 +378,9 @@ document.addEventListener("DOMContentLoaded", function() {
     };
 
     self.saveOptionPatch = function(patch) {
-      var nextOptions = self.opts.toJS();
-      Object.keys(patch || {}).forEach(function(key) {
-        nextOptions[key] = patch[key];
-      });
-
       self.busy(true);
       self.error("");
-      return ExtensityApi.saveOptions(nextOptions).then(function(payload) {
+      return ExtensityApi.saveOptions(patch).then(function(payload) {
         self.applyState(payload.state);
         return payload;
       }).catch(function(error) {

@@ -4,8 +4,10 @@
 // Every scenario ends with assertSettled: one more sync on each device must be a no-op that
 // does not write to Drive.
 const assert = require("node:assert/strict");
+const path = require("node:path");
 const test = require("node:test");
 
+const { loadBrowserScript } = require("./helpers/load-browser-script");
 const { FakeDrive, createDevice, plain, settle } = require("./helpers/sync-sim");
 
 const E0 = "extaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0";
@@ -823,4 +825,35 @@ test("a worker restart creates a missing periodic alarm and replaces a stale one
   await a.chrome.storage.sync.set({ driveTimeBasedSync: false });
   a = await a.restart();
   assert.equal(a.alarms[PERIODIC_ALARM], undefined);
+});
+
+test("a save from a page opened earlier keeps the newer active profile and profile colours", async () => {
+  const a = createDevice("a", new FakeDrive());
+  await settle(120);
+  const profileMap = { A: [E1], Z: [E2] };
+  await a.ok({ meta: { A: { color: "#111111" } }, profiles: profileMap, type: "SAVE_PROFILES" });
+  await a.ok({ profileName: "Z", type: "APPLY_PROFILE" });
+
+  const windowRoot = { ExtensityStorage: a.self.ExtensityStorage };
+  const observable = (value) => (...args) => {
+    if (args.length) { value = args[0]; }
+    return value;
+  };
+  loadBrowserScript(path.join(__dirname, "../js/engine.js"), {
+    chrome: a.chrome,
+    ko: { extenders: {}, observable },
+    window: windowRoot
+  });
+  const page = new windowRoot.OptionsCollection();
+  page.apply((await a.state()).options);
+
+  await a.ok({ profileName: "A", type: "APPLY_PROFILE" });
+  await a.ok({ meta: { A: { color: "#222222" } }, profiles: profileMap, type: "SAVE_PROFILES" });
+  page.showHeader(false);
+  await a.ok({ options: page.pickChanged(page.toJS()), type: "SAVE_OPTIONS" });
+
+  const options = (await a.state()).options;
+  assert.equal(options.showHeader, false);
+  assert.equal(options.activeProfile, "A");
+  assert.equal(options.profileMeta.A.color, "#222222");
 });

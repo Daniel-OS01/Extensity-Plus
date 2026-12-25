@@ -1310,7 +1310,7 @@ document.addEventListener("DOMContentLoaded", function() {
     };
 
     self.saveDriveSettings = function() {
-      self.performAction(ExtensityApi.saveOptions(self.options.toJS())).then(function(payload) {
+      self.performAction(ExtensityApi.saveOptions(self.options.pickChanged(self.options.toJS()))).then(function(payload) {
         if (payload && payload.state) {
           self.applyState(payload.state);
         }

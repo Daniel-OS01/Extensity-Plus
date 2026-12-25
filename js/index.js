@@ -960,15 +960,12 @@ document.addEventListener("DOMContentLoaded", function() {
     };
 
     self.toggleViewMode = function() {
-      var nextOptions = self.opts.toJS();
-      nextOptions.viewMode = self.opts.viewMode() === "grid" ? "list" : "grid";
-      self.performAction(ExtensityApi.saveOptions(nextOptions));
+      var nextViewMode = self.opts.viewMode() === "grid" ? "list" : "grid";
+      self.performAction(ExtensityApi.saveOptions({ viewMode: nextViewMode }));
     };
 
     self.setSortMode = function(mode) {
-      var nextOptions = self.opts.toJS();
-      nextOptions.sortMode = mode;
-      self.performAction(ExtensityApi.saveOptions(nextOptions));
+      self.performAction(ExtensityApi.saveOptions({ sortMode: mode }));
     };
 
     self.setSortAlpha = function() { self.setSortMode("alpha"); };

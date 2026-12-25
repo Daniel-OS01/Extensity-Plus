@@ -656,3 +656,134 @@ test("repeated pulls of a file written by an older version settle", async () => 
   assert.equal((await b.uiSync({ direction: "pull" })).result.status, "noop", "the second pull applied the same file again");
   assert.notEqual((await b.state()).options.activeProfile, "Work");
 });
+
+test("a failed upload does not roll back edits made after it", async () => {
+  const drive = new FakeDrive();
+  let a = await boot("A", drive);
+  const b = await boot("B", drive);
+  await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One" } });
+  assertNoConflicts(await converge([a, b]));
+  await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One", [E2]: "Two" } });
+  drive.beforeRequest = async (method) => method === "PATCH" ? drive.respond(403, { error: "forbidden" }) : null;
+  const failed = await a.send({ type: "SYNC_DRIVE" });
+  drive.beforeRequest = null;
+  assert.equal(failed.ok, false);
+  assert.notEqual(failed.code, "drive_verification_failed");
+  assert.equal(local(a, "driveSyncTxn"), null, "the failed upload left a recovery journal");
+  const edited = { [E1]: "One", [E2]: "Two", [E3]: "Three" };
+  await a.ok({ type: "SAVE_ALIAS", aliases: edited });
+  a = await a.restart();
+  assert.deepEqual(local(a, "aliases"), edited, "the restart rolled back a later edit");
+  assert.equal(local(a, "drivePendingConflict"), null);
+  assertNoConflicts(await converge([a, b]));
+  assert.deepEqual(local(b, "aliases"), edited);
+  await assertSettled(drive, [a, b]);
+});
+
+test("a failed journal cleanup does not hide the upload error", async () => {
+  const drive = new FakeDrive();
+  const a = await boot("A", drive);
+  await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One" } });
+  await sync(a);
+  await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "Uno" } });
+  const area = a.chrome.storage.local;
+  const originalSet = area.set;
+  let refused = 0;
+  drive.beforeRequest = async (method) => {
+    if (method !== "PATCH") {
+      return null;
+    }
+    area.set = (values, cb) => {
+      if (values.driveSyncTxn === null) {
+        refused += 1;
+        throw new Error("storage refused the cleanup");
+      }
+      return originalSet.call(area, values, cb);
+    };
+    return drive.respond(403, { error: "forbidden" });
+  };
+  const failed = await a.send({ type: "SYNC_DRIVE" });
+  drive.beforeRequest = null;
+  area.set = originalSet;
+  assert.equal(refused, 1, "the cleanup was not attempted");
+  assert.equal(failed.ok, false);
+  assert.doesNotMatch(failed.error, /storage refused/);
+});
+
+test("a noop sync after a verification failure retires the recovery journal", async () => {
+  const drive = new FakeDrive();
+  let a = await boot("A", drive);
+  const b = await boot("B", drive);
+  await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One" } });
+  assertNoConflicts(await converge([a, b]));
+  await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One", [E2]: "Two" } });
+  // The upload lands, but its verification download returns something else once.
+  let patched = false;
+  drive.beforeRequest = async (method, parsed) => {
+    if (method === "PATCH") {
+      patched = true;
+      return null;
+    }
+    if (patched && parsed.searchParams.get("alt") === "media") {
+      drive.beforeRequest = null;
+      return drive.respond(200, JSON.stringify({ categories: {}, version: "2.0.0" }), "application/json");
+    }
+    return null;
+  };
+  assert.match((await sync(a)).error, /drive_verification_failed/);
+  assert.ok(local(a, "driveSyncTxn"), "a verification failure must keep the journal");
+  assert.equal((await a.ok({ type: "PREVIEW_DRIVE_SYNC" })).preview.status, "noop");
+  assert.ok(local(a, "driveSyncTxn"), "a preview must not touch the journal");
+  assert.equal((await sync(a)).status, "noop");
+  assert.equal(local(a, "driveSyncTxn"), null);
+  const edited = { [E1]: "One", [E2]: "Two", [E3]: "Three" };
+  await a.ok({ type: "SAVE_ALIAS", aliases: edited });
+  a = await a.restart();
+  assert.deepEqual(local(a, "aliases"), edited, "the restart restored the old backup");
+  assert.equal(local(a, "drivePendingConflict"), null);
+  assertNoConflicts(await converge([a, b]));
+  await assertSettled(drive, [a, b]);
+});
+
+// B adds a rule, then A syncs its own pending alias and saves another one when `isMoment`
+// first matches a Drive request of that sync.
+async function editDuringSync(isMoment, expectedUploads) {
+  const drive = new FakeDrive();
+  const a = await boot("A", drive);
+  const b = await boot("B", drive);
+  await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One" } });
+  await b.ok({ type: "SAVE_URL_RULES", urlRules: [rule("r1")] });
+  assertNoConflicts(await converge([a, b]));
+  await b.ok({ type: "SAVE_URL_RULES", urlRules: [Object.assign(rule("r1"), { name: "renamed" })] });
+  await sync(b);
+  await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One", [E2]: "Two" } });
+  const edited = { [E1]: "One", [E2]: "Two", [E3]: "Three" };
+  let edits = 0;
+  drive.beforeRequest = async (method, parsed) => {
+    if (!edits && isMoment(method, parsed)) {
+      edits += 1;
+      await a.ok({ type: "SAVE_ALIAS", aliases: edited });
+    }
+    return null;
+  };
+  const writesBefore = driveWrites(drive);
+  const result = await sync(a);
+  drive.beforeRequest = null;
+  assert.equal(driveWrites(drive) - writesBefore, expectedUploads, "uploads during the sync");
+  assert.equal(edits, 1, "the edit did not land during the sync");
+  assert.equal(result.status, "merged", describeResult(result));
+  assert.deepEqual(local(a, "aliases"), edited, "the sync overwrote an edit made while it ran");
+  assert.equal(local(a, "urlRules")[0].name, "renamed");
+  assert.equal(local(a, "driveSyncTxn"), null);
+  assertNoConflicts(await converge([a, b]));
+  assert.deepEqual(local(b, "aliases"), edited);
+  await assertSettled(drive, [a, b]);
+}
+
+test("an edit made while a sync reads Drive is kept and reaches the other device", async () => {
+  await editDuringSync((method, parsed) => method === "GET" && parsed.searchParams.get("alt") === "media", 1);
+});
+
+test("an edit made during the upload itself is kept and reaches the other device", async () => {
+  await editDuringSync((method) => method === "PATCH", 2);
+});

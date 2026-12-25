@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="UTF-8" />
 <title>Extensity-Plus Profiles</title>
@@ -17,7 +17,7 @@
   <section id="header" data-sbind="attr:{dir: resolvedProfileDirection}">
     <div class="tabs">
       <h1>
-        <img src="images/icon48.png" />
+        <img src="images/icon48.png" alt="" />
         Extensity-Plus
         <span class="version-chip" data-sbind="visible: version, text: version"></span>
         Profiles
@@ -37,7 +37,7 @@
   <div class="clear"></div>
 
   <section id="content" data-sbind="css: layoutClass">
-    <p class="status error" data-sbind="visible: error, text: error"></p>
+    <p class="status error" role="alert" data-sbind="visible: error, text: error"></p>
     <div class="permission-banner" data-sbind="visible: needsWebStorePermission">
       <i class="fa fa-exclamation-triangle" aria-hidden="true"></i>
       <span>Grant Chrome Web Store access to enable extension metadata and store links.</span>
@@ -45,8 +45,8 @@
     </div>
     <div class="page-toolbar" data-sbind="attr:{dir: resolvedProfileDirection}">
       <div class="view-mode-switch">
-        <button type="button" title="Switch to landscape layout" data-sbind="click: setLayoutLandscape, css:{active: layoutIsLandscape}">Landscape</button>
-        <button type="button" title="Switch to portrait layout" data-sbind="click: setLayoutPortrait, css:{active: layoutIsPortrait}">Portrait</button>
+        <button type="button" title="Switch to landscape layout" data-sbind="click: setLayoutLandscape, css:{active: layoutIsLandscape}, attr:{'aria-pressed': layoutIsLandscape || 'false'}">Landscape</button>
+        <button type="button" title="Switch to portrait layout" data-sbind="click: setLayoutPortrait, css:{active: layoutIsPortrait}, attr:{'aria-pressed': layoutIsPortrait || 'false'}">Portrait</button>
       </div>
     </div>
     <fieldset id="profiles" data-sbind="attr:{dir: resolvedProfileDirection}">
@@ -71,17 +71,17 @@
         </div>
 
         <div class="sort-modes">
-          <button type="button" title="Sort extensions alphabetically" data-sbind="click: setSortAlpha, css:{active: sortIsAlpha}">A-Z</button>
-          <button type="button" title="Sort by usage frequency" data-sbind="click: setSortPopular, css:{active: sortIsPopular}">Popular</button>
-          <button type="button" title="Sort by most recently installed" data-sbind="click: setSortRecent, css:{active: sortIsRecent}">Recent</button>
-          <button type="button" title="Sort by number of profiles containing each extension" data-sbind="click: setSortProfileCount, css:{active: sortIsProfileCount}">Profiles</button>
+          <button type="button" title="Sort extensions alphabetically" data-sbind="click: setSortAlpha, css:{active: sortIsAlpha}, attr:{'aria-pressed': sortIsAlpha || 'false'}">A-Z</button>
+          <button type="button" title="Sort by usage frequency" data-sbind="click: setSortPopular, css:{active: sortIsPopular}, attr:{'aria-pressed': sortIsPopular || 'false'}">Popular</button>
+          <button type="button" title="Sort by most recently installed" data-sbind="click: setSortRecent, css:{active: sortIsRecent}, attr:{'aria-pressed': sortIsRecent || 'false'}">Recent</button>
+          <button type="button" title="Sort by number of profiles containing each extension" data-sbind="click: setSortProfileCount, css:{active: sortIsProfileCount}, attr:{'aria-pressed': sortIsProfileCount || 'false'}">Profiles</button>
         </div>
 
         <ul data-sbind="foreach: sortedExtensions">
           <li class="extension-row" data-sbind="css:{expanded: $parent.expandedExtensionId() == id()}">
-            <button type="button" class="extension-row-header" data-sbind="click: $parent.toggleExtensionDetails">
+            <button type="button" class="extension-row-header" data-sbind="click: $parent.toggleExtensionDetails, attr:{'aria-expanded': $parent.expandedExtensionId() == id() || 'false'}">
               <i class="fa fa-chevron-right extension-chevron" data-sbind="css:{expanded: $parent.expandedExtensionId() == id()}"></i>
-              <img data-sbind="attr:{src: icon}" width="16" height="16" />
+              <img alt="" data-sbind="attr:{src: icon}" width="16" height="16" />
               <span class="extension-copy">
                 <span class="extension-title-line">
                   <span class="extension-name" data-sbind="text: short_name"></span>
@@ -127,17 +127,17 @@
         </form>
 
         <ul class="items">
-          <li title="Edit the Always On profile" data-sbind="click: selectAlwaysOn, css:{active: '__always_on' == current_name()}"><i class="fa fa-lightbulb-o"></i> Always On</li>
-          <li title="Edit the Base profile" data-sbind="click: selectBase, css:{active: '__base' == current_name()}"><i class="fa fa-home"></i> Base</li>
-          <li title="Edit the Favorites profile" data-sbind="click: selectFavorites, css:{active: '__favorites' == current_name()}"><i class="fa fa-star"></i> Favorites</li>
+          <li title="Edit the Always On profile" data-sbind="click: selectAlwaysOn, css:{active: '__always_on' == current_name()}"><i class="fa fa-lightbulb-o" aria-hidden="true"></i> <button type="button" class="profile-select" data-sbind="attr:{'aria-current': '__always_on' == current_name() || 'false'}">Always On</button></li>
+          <li title="Edit the Base profile" data-sbind="click: selectBase, css:{active: '__base' == current_name()}"><i class="fa fa-home" aria-hidden="true"></i> <button type="button" class="profile-select" data-sbind="attr:{'aria-current': '__base' == current_name() || 'false'}">Base</button></li>
+          <li title="Edit the Favorites profile" data-sbind="click: selectFavorites, css:{active: '__favorites' == current_name()}"><i class="fa fa-star" aria-hidden="true"></i> <button type="button" class="profile-select" data-sbind="attr:{'aria-current': '__favorites' == current_name() || 'false'}">Favorites</button></li>
         </ul>
 
         <ul class="items" data-sbind="foreach: profiles.items, attr:{dir: profileNameDir}">
           <li data-sbind="visible: listVisible, click: activate, css:{active: isActive}">
-            <input type="checkbox" data-sbind="checked: selected, clickBubble: false" />
+            <input type="checkbox" data-sbind="checked: selected, clickBubble: false, attr:{'aria-label': selectLabel}" />
             <span class="profile-color-dot" data-sbind="attr:{style: 'background:' + color()}"></span>
             <i class="fa" data-sbind="attr:{class: 'fa ' + icon()}"></i>
-            <a class="profile-name-text" data-sbind="text: short_name"></a>
+            <button type="button" class="profile-select profile-name-text" data-sbind="text: short_name, attr:{'aria-current': isActive || 'false'}"></button>
             <span class="profile-count" title="Extensions in this profile" data-sbind="text: itemCount"></span>
             <button type="button" class="remove-profile" data-sbind="attr:{title: removeLabel, 'aria-label': removeLabel}, click: requestRemove, clickBubble: false"><i class="fa fa-trash-o" aria-hidden="true"></i></button>
           </li>
@@ -151,7 +151,7 @@
         <div class="footer-actions">
           <button id="save" type="button" title="Save profile changes" data-sbind="click: save">Save</button>
           <a href="#" id="close" title="Close profiles without saving more changes" data-sbind="click: close">Close</a>
-          <span id="save-result" class="hidden">Saved!</span>
+          <span id="save-result" class="hidden" role="status" data-sbind="text: message"></span>
         </div>
       </div>
     </fieldset>

@@ -414,6 +414,16 @@ body.popup-header-icons-compact #header a#title {
   color: #fff;
 }
 
+/* The pill inside the li takes focus; the li keeps the look it had when it was focused itself. */
+#profiles ul.items li:focus-within {
+  transform: translateY(-1px);
+}
+
+#profiles ul.items li .profile-pill {
+  display: flex;
+  outline: none;
+}
+
 #profiles ul.items li .profile-row {
   align-items: center;
   display: inline-flex;
@@ -1250,4 +1260,15 @@ body.action-layout-vertical .profile-assign-select {
 body:not(.profile-pill-icons-only) #profiles ul.items li.active .profile-count,
 body:not(.profile-pill-icons-only) #profiles ul.items li:hover .profile-count {
   color: rgba(255, 255, 255, 0.75);
+}
+
+/* User-entered names take their direction from their own text, still aligned left. */
+.name,
+.badge.group,
+.badge.profile-badge,
+#header .active-profile-badge span,
+#profiles .profile-row span,
+#search input {
+  text-align: left;
+  unicode-bidi: plaintext;
 }

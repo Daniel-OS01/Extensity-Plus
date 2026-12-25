@@ -474,6 +474,23 @@ body.profiles-portrait #profiles {
   transform: none;
 }
 
+/* Profile rows: the name is a real button for keyboard use; its click bubbles to the row. */
+#profiles .sidebar .profile-select {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  flex: 1 1 auto;
+  font-weight: inherit;
+  padding: 0;
+  text-align: start;
+}
+
+#profiles .sidebar .profile-select:hover {
+  filter: none;
+  transform: none;
+}
+
 #profiles .bulk-actions,
 #profiles .footer-actions {
   margin-top: 14px;
@@ -815,4 +832,11 @@ body.profiles-portrait #profiles {
   flex: 0 0 auto;
   font-size: 12px;
   padding: 5px 10px;
+}
+
+/* User-entered names take their direction from their own text, still aligned left. */
+#profiles .extension-name,
+#profiles-page .profile-header-badge span {
+  text-align: left;
+  unicode-bidi: plaintext;
 }

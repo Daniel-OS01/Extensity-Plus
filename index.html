@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="UTF-8" />
 <title>Extensity-Plus</title>
@@ -42,17 +42,17 @@
 <template id="popup-sort-toolbar-template">
   <section id="toolbar" class="main">
     <div class="sort-modes">
-      <button type="button" title="Sort extensions alphabetically" data-sbind="click: setSortAlpha, css:{selected: opts.sortMode() == 'alpha'}">A-Z</button>
-      <button type="button" title="Sort by usage frequency" data-sbind="click: setSortFrequency, css:{selected: opts.sortMode() == 'frequency'}">Popular</button>
-      <button type="button" title="Sort by most recently installed" data-sbind="click: setSortRecent, css:{selected: opts.sortMode() == 'recent'}">Recent</button>
+      <button type="button" title="Sort extensions alphabetically" data-sbind="click: setSortAlpha, css:{selected: opts.sortMode() == 'alpha'}, attr:{'aria-pressed': opts.sortMode() == 'alpha' || 'false'}">A-Z</button>
+      <button type="button" title="Sort by usage frequency" data-sbind="click: setSortFrequency, css:{selected: opts.sortMode() == 'frequency'}, attr:{'aria-pressed': opts.sortMode() == 'frequency' || 'false'}">Popular</button>
+      <button type="button" title="Sort by most recently installed" data-sbind="click: setSortRecent, css:{selected: opts.sortMode() == 'recent'}, attr:{'aria-pressed': opts.sortMode() == 'recent' || 'false'}">Recent</button>
     </div>
-    <p class="error" data-sbind="visible: error, text: error"></p>
+    <p class="error" role="alert" data-sbind="visible: error, text: error"></p>
   </section>
 </template>
 
 <template id="popup-sort-toolbar-error-template">
   <section id="toolbar-error" class="main">
-    <p class="error" data-sbind="visible: error, text: error"></p>
+    <p class="error" role="alert" data-sbind="visible: error, text: error"></p>
   </section>
 </template>
 
@@ -61,7 +61,7 @@
 </section>
 
 <section id="search" class="main" data-sbind="if: opts.searchBox">
-  <p><i class="fa fa-search" aria-hidden="true"></i> <input type="text" placeholder="Search extensions..." aria-label="Search extensions" data-sbind="value: search.q, valueUpdate: 'keyup'" tabindex="1" autofocus /></p>
+  <p><i class="fa fa-search" aria-hidden="true"></i> <input type="text" placeholder="Search extensions..." aria-label="Search extensions" data-sbind="value: search.q, valueUpdate: 'keyup'" autofocus /></p>
 </section>
 
 <section id="search-results" class="main" data-sbind="visible: isSearching">
@@ -72,16 +72,18 @@
 <section id="content" class="main" style="display:none;" data-sbind="visible: showContent">
   <section id="profiles" data-sbind="if: listedProfiles.any, visible: !search.q">
     <h1>Profiles</h1>
-    <ul class="items" data-sbind="foreach: listedProfiles">
-      <li class="app keyboard-row" tabindex="0" data-sbind="css: {active: isActive()}">
-        <div class="profile-row" data-sbind="click: selectProfile, attr:{title: profileTooltip}">
-          <i class="fa fa-check" data-sbind="visible: showPillCheck"></i>
-          <i class="fa fa-lightbulb-o" data-sbind="visible: showAlwaysOnIcon"></i>
-          <i class="fa fa-home" data-sbind="visible: showBaseIcon"></i>
-          <i class="fa fa-star" data-sbind="visible: showFavoritesIcon"></i>
-          <i class="fa profile-icon-display" data-sbind="visible: showCustomIcon, attr:{class: 'fa ' + icon()}"></i>
-          <span data-sbind="visible: showPillText, text: popupLabel"></span>
-          <span class="profile-count" title="Extensions in this profile" data-sbind="visible: showPillCount, text: itemCount"></span>
+    <ul class="items" aria-label="Profiles" data-sbind="foreach: listedProfiles">
+      <li class="app" data-sbind="css: {active: isActive()}">
+        <div class="profile-pill keyboard-row" role="button" tabindex="0" data-sbind="click: selectProfile, event:{keydown: pillKeydown}, attr:{'aria-label': pillAriaLabel, 'aria-pressed': isActive || 'false'}">
+          <div class="profile-row" data-sbind="attr:{title: profileTooltip}">
+            <i class="fa fa-check" data-sbind="visible: showPillCheck"></i>
+            <i class="fa fa-lightbulb-o" data-sbind="visible: showAlwaysOnIcon"></i>
+            <i class="fa fa-home" data-sbind="visible: showBaseIcon"></i>
+            <i class="fa fa-star" data-sbind="visible: showFavoritesIcon"></i>
+            <i class="fa profile-icon-display" data-sbind="visible: showCustomIcon, attr:{class: 'fa ' + icon()}"></i>
+            <span data-sbind="visible: showPillText, text: popupLabel"></span>
+            <span class="profile-count" title="Extensions in this profile" data-sbind="visible: showPillCount, text: itemCount"></span>
+          </div>
         </div>
       </li>
     </ul>
@@ -126,7 +128,7 @@
   <!-- ko if: showDefaultRow -->
   <li class="extension keyboard-row" tabindex="0" data-sbind="click: rowClick, event:{keydown: rowKeydown}, css:{disabled: disabled(), enabled: status}">
     <div class="item-main">
-      <img class="extension-icon" data-sbind="attr:{src:icon}" />
+      <img class="extension-icon" alt="" data-sbind="attr:{src:icon}" />
       <div class="labels">
         <span class="name" data-sbind="text: short_name"></span>
         <span class="extension-subtitle" data-sbind="visible: showVersionCategoryLine, text: versionCategoryLine"></span>
@@ -149,7 +151,7 @@
   <!-- ko if: showTableRow -->
   <li class="extension keyboard-row table-row" tabindex="0" data-sbind="event:{keydown: tableRowKeydown}, css:{disabled: disabled(), enabled: status, expanded: rowExpanded}">
     <div class="table-row-main">
-      <img class="extension-icon" data-sbind="attr:{src:icon}" />
+      <img class="extension-icon" alt="" data-sbind="attr:{src:icon}" />
       <div class="table-row-labels">
         <div class="table-row-title">
           <span class="name" data-sbind="text: short_name, click: toggleCompactAction, clickBubble: false"></span>
@@ -163,7 +165,7 @@
         <span class="badge profile-badge" data-sbind="text: name, css: colorClass, attr:{style: badgeStyle, title: title}"></span>
         <!-- /ko -->
       </div>
-      <button type="button" class="table-row-chevron" title="Show extension actions" aria-label="Show extension actions" data-sbind="click: toggleTableRowAction, clickBubble: false, css:{expanded: rowExpanded}">
+      <button type="button" class="table-row-chevron" title="Show extension actions" aria-label="Show extension actions" data-sbind="click: toggleTableRowAction, clickBubble: false, css:{expanded: rowExpanded}, attr:{'aria-expanded': rowExpanded || 'false'}">
         <i class="fa fa-chevron-left" aria-hidden="true"></i>
       </button>
     </div>
@@ -196,7 +198,7 @@
   <!-- ko if: showCompactRow -->
   <li class="extension keyboard-row compact-row" tabindex="0" data-sbind="event:{keydown: compactRowKeydown}, css:{disabled: disabled(), enabled: status, expanded: rowExpanded}">
     <div class="compact-row-main">
-      <img class="extension-icon" data-sbind="attr:{src:icon}" />
+      <img class="extension-icon" alt="" data-sbind="attr:{src:icon}" />
       <div class="compact-row-labels">
         <div class="compact-row-title">
           <span class="name" data-sbind="text: short_name, click: toggleCompactAction, clickBubble: false"></span>
@@ -210,7 +212,7 @@
           <span class="badge profile-badge" data-sbind="text: name, css: colorClass, attr:{style: badgeStyle, title: title}"></span>
           <!-- /ko -->
         </div>
-        <button type="button" class="compact-row-chevron" title="Show extension actions" aria-label="Show extension actions" data-sbind="click: toggleCompactRowAction, clickBubble: false, css:{expanded: rowExpanded}">
+        <button type="button" class="compact-row-chevron" title="Show extension actions" aria-label="Show extension actions" data-sbind="click: toggleCompactRowAction, clickBubble: false, css:{expanded: rowExpanded}, attr:{'aria-expanded': rowExpanded || 'false'}">
           <i class="fa fa-chevron-down" aria-hidden="true"></i>
         </button>
       </div>
@@ -244,7 +246,7 @@
   <!-- ko if: showAppRow -->
   <li class="app keyboard-row" tabindex="0" data-sbind="click: rowClick, event:{keydown: rowKeydown}">
     <div class="item-main">
-      <img class="extension-icon" data-sbind="attr:{src:icon}" />
+      <img class="extension-icon" alt="" data-sbind="attr:{src:icon}" />
       <div class="labels">
         <span class="name" data-sbind="text: short_name"></span>
       </div>

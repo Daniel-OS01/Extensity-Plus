@@ -27,6 +27,7 @@ document.addEventListener("DOMContentLoaded", function() {
     self.loading = ko.observable(true);
     self.busy = ko.observable(false);
     self.error = ko.observable("");
+    self.message = ko.observable("");
     self.needsWebStorePermission = ko.observable(false);
     self.opts = new OptionsCollection();
     self.ext = new ExtensionCollectionModel();
@@ -276,7 +277,7 @@ document.addEventListener("DOMContentLoaded", function() {
         var profileName = profile.name();
         var isMember = !!memberMap[profileName];
         return {
-          label: profile.short_name() + " \u00b7 " + (isMember ? "Remove" : "Add"),
+          label: ExtensityUtils.isolateText(profile.short_name()) + " \u00b7 " + (isMember ? "Remove" : "Add"),
           active: isMember,
           icon: profile.icon(),
           toggleFn: function() {
@@ -303,11 +304,6 @@ document.addEventListener("DOMContentLoaded", function() {
         return false;
       };
 
-      // Each row's delete button names its profile so screen-reader users can tell them apart.
-      profile.removeLabel = ko.pureComputed(function() {
-        return "Delete profile " + profile.short_name();
-      });
-
       return profile;
     };
 
@@ -318,9 +314,10 @@ document.addEventListener("DOMContentLoaded", function() {
     };
 
     self.syncCurrentProfileFlags = function() {
-      var currentName = self.current_name();
+      // Runs while current_profile notifies, when the current_name computed can still be stale.
+      var currentProfile = self.current_profile();
       self.profiles.items().forEach(function(profile) {
-        profile.isActive(profile.name() === currentName);
+        profile.isActive(!!currentProfile && profile.name() === currentProfile.name());
       });
     };
 
@@ -458,7 +455,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
     self.remove = function(profile) {
       var isCurrent = profile === self.current_profile();
-      if (!window.confirm("Are you sure you want to remove the profile \"" + profile.short_name() + "\"?")) {
+      if (!window.confirm("Are you sure you want to remove the profile \"" + ExtensityUtils.isolateText(profile.short_name()) + "\"?")) {
         return;
       }
 
@@ -603,8 +600,11 @@ document.addEventListener("DOMContentLoaded", function() {
       });
 
       self.busy(true);
+      // Cleared first so a repeated "Saved!" is a text change the live region announces.
+      self.message("");
       ExtensityApi.saveProfiles(self.profiles.toMap(), self.profiles.toMeta()).then(function() {
         self.error("");
+        self.message("Saved!");
         fadeOutMessage("save-result");
         return self.refresh();
       }).catch(function(error) {

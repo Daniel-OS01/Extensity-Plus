@@ -31,6 +31,90 @@
   }
 })();
 
+function levenshteinWithin(source, query, limit) {
+  var left = source.toLowerCase();
+  var right = query.toLowerCase();
+
+  if (Math.abs(left.length - right.length) > limit) {
+    return false;
+  }
+
+  // Two rows are allocated once and swapped per row, instead of a new row array per iteration.
+  var previous = [];
+  var current = [];
+  for (var index = 0; index <= right.length; index += 1) {
+    previous[index] = index;
+  }
+
+  for (var row = 1; row <= left.length; row += 1) {
+    current[0] = row;
+    var rowMin = current[0];
+
+    for (var column = 1; column <= right.length; column += 1) {
+      var cost = left[row - 1] === right[column - 1] ? 0 : 1;
+      current[column] = Math.min(
+        current[column - 1] + 1,
+        previous[column] + 1,
+        previous[column - 1] + cost
+      );
+      rowMin = Math.min(rowMin, current[column]);
+    }
+
+    if (rowMin > limit) {
+      return false;
+    }
+    var swap = previous;
+    previous = current;
+    current = swap;
+  }
+
+  return previous[right.length] <= limit;
+}
+
+// Chrome wraps RTL extension names in invisible bidi controls, which break prefix and word matching.
+function stripBidiControls(value) {
+  return value.replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");
+}
+
+// Returns a relevance score for a single text field against query.
+// Higher = better match. 0 = no match.
+function scoreText(text, query) {
+  if (!text || !query) { return 0; }
+  var lower = stripBidiControls(text.toLowerCase());
+  var i, words;
+  query = stripBidiControls(query);
+  if (!query) { return 0; }
+
+  if (lower === query) { return 1000; }
+  var matchIndex = lower.indexOf(query);
+  if (matchIndex === 0) { return 600; }
+
+  // A whole-word match or word-prefix match implies a substring match, so the
+  // split is only needed once a substring hit is known, or for fuzzy matching.
+  // Any word-prefix hit is already a substring hit and scores 200 here.
+  if (matchIndex !== -1) {
+    words = lower.split(/\s+/);
+    for (i = 0; i < words.length; i++) {
+      if (words[i] === query) { return 400; }
+    }
+    return 200;
+  }
+
+  if (query.length < 3) { return 0; }
+
+  words = lower.split(/\s+/);
+  for (i = 0; i < words.length; i++) {
+    if (levenshteinWithin(words[i], query, 1)) { return 60; }
+  }
+  for (i = 0; i < words.length; i++) {
+    if (levenshteinWithin(words[i], query, 2)) { return 25; }
+  }
+
+  return 0;
+}
+
+window.ExtensityPopupInternals = { scoreText: scoreText };
+
 document.addEventListener("DOMContentLoaded", function() {
   function normalizePopupState(state) {
     return state && state.options ? state : null;
@@ -105,81 +189,6 @@ document.addEventListener("DOMContentLoaded", function() {
     syncTemplateMount("popup-sort-toolbar-mount", templateId, viewModel);
   }
 
-  function levenshteinWithin(source, query, limit) {
-    var left = source.toLowerCase();
-    var right = query.toLowerCase();
-
-    if (Math.abs(left.length - right.length) > limit) {
-      return false;
-    }
-
-    // Two rows are allocated once and swapped per row, instead of a new row array per iteration.
-    var previous = [];
-    var current = [];
-    for (var index = 0; index <= right.length; index += 1) {
-      previous[index] = index;
-    }
-
-    for (var row = 1; row <= left.length; row += 1) {
-      current[0] = row;
-      var rowMin = current[0];
-
-      for (var column = 1; column <= right.length; column += 1) {
-        var cost = left[row - 1] === right[column - 1] ? 0 : 1;
-        current[column] = Math.min(
-          current[column - 1] + 1,
-          previous[column] + 1,
-          previous[column - 1] + cost
-        );
-        rowMin = Math.min(rowMin, current[column]);
-      }
-
-      if (rowMin > limit) {
-        return false;
-      }
-      var swap = previous;
-      previous = current;
-      current = swap;
-    }
-
-    return previous[right.length] <= limit;
-  }
-
-  // Returns a relevance score for a single text field against query.
-  // Higher = better match. 0 = no match.
-  function scoreText(text, query) {
-    if (!text || !query) { return 0; }
-    var lower = text.toLowerCase();
-    var i, words;
-
-    if (lower === query) { return 1000; }
-    var matchIndex = lower.indexOf(query);
-    if (matchIndex === 0) { return 600; }
-
-    // A whole-word match or word-prefix match implies a substring match, so the
-    // split is only needed once a substring hit is known, or for fuzzy matching.
-    // Any word-prefix hit is already a substring hit and scores 200 here.
-    if (matchIndex !== -1) {
-      words = lower.split(/\s+/);
-      for (i = 0; i < words.length; i++) {
-        if (words[i] === query) { return 400; }
-      }
-      return 200;
-    }
-
-    if (query.length < 3) { return 0; }
-
-    words = lower.split(/\s+/);
-    for (i = 0; i < words.length; i++) {
-      if (levenshteinWithin(words[i], query, 1)) { return 60; }
-    }
-    for (i = 0; i < words.length; i++) {
-      if (levenshteinWithin(words[i], query, 2)) { return 25; }
-    }
-
-    return 0;
-  }
-
   // Returns a composite relevance score for an extension against query.
   function scoreExtension(extension, query) {
     if (!query) { return 0; }
@@ -201,6 +210,10 @@ document.addEventListener("DOMContentLoaded", function() {
     if (next) {
       next.focus();
     }
+  }
+
+  function profilePills() {
+    return Array.prototype.slice.call(document.querySelectorAll("#profiles .keyboard-row"));
   }
 
   function SearchViewModel() {
@@ -329,7 +342,7 @@ document.addEventListener("DOMContentLoaded", function() {
         var profileName = profile.name();
         var isMember = !!memberMap[profileName];
         return {
-          label: profile.short_name() + " \u00b7 " + (isMember ? "Remove" : "Add"),
+          label: ExtensityUtils.isolateText(profile.short_name()) + " \u00b7 " + (isMember ? "Remove" : "Add"),
           active: isMember,
           toggleFn: function() {
             if (!expandedId) { return false; }
@@ -462,6 +475,12 @@ document.addEventListener("DOMContentLoaded", function() {
       profile.selectProfile = function() {
         self.setProfile(profile);
       };
+      profile.pillKeydown = function(data, event) {
+        self.handleProfileKeydown(profile, event);
+      };
+      profile.pillAriaLabel = ko.pureComputed(function() {
+        return profileTooltipText() + ", extensions: " + profile.itemCount();
+      });
       profile.profileTooltip = ko.pureComputed(function() {
         return profileTooltipText();
       });
@@ -688,7 +707,7 @@ document.addEventListener("DOMContentLoaded", function() {
               colorClass: "profile-overflow-badge",
               name: "+" + (normalBadges.length - 3),
               title: "Hidden profiles: " + normalBadges.slice(3).map(function(badge) {
-                return badge.title;
+                return ExtensityUtils.isolateText(badge.title);
               }).join(", ")
             });
           }
@@ -721,7 +740,8 @@ document.addEventListener("DOMContentLoaded", function() {
 
       _.defer(function() {
         var searchInput = document.querySelector("#search input");
-        if (searchInput) { searchInput.focus(); }
+        // A pill holds focus here only after it was activated by keyboard: leave it there.
+        if (searchInput && profilePills().indexOf(document.activeElement) === -1) { searchInput.focus(); }
       });
     };
 
@@ -973,7 +993,7 @@ document.addEventListener("DOMContentLoaded", function() {
     self.setSortRecent = function() { self.setSortMode("recent"); };
 
     self.setProfile = function(profile) {
-      self.performAction(ExtensityApi.applyProfile(profile.name()));
+      return self.performAction(ExtensityApi.applyProfile(profile.name()));
     };
 
     self.toggleExtension = function(extension) {
@@ -1012,6 +1032,38 @@ document.addEventListener("DOMContentLoaded", function() {
         self.toggleExtension(item);
       }
       event.preventDefault();
+    };
+
+    self.handleProfileKeydown = function(profile, event) {
+      if (event.key === "ArrowDown") {
+        focusSiblingRow(event.currentTarget, 1);
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key === "ArrowUp") {
+        focusSiblingRow(event.currentTarget, -1);
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key !== " " && event.key !== "Enter") {
+        return;
+      }
+
+      event.preventDefault();
+      if (event.repeat) {
+        return;
+      }
+
+      var pillIndex = profilePills().indexOf(event.currentTarget);
+      self.setProfile(profile).then(function() {
+        // Applying a profile re-renders every pill, which drops focus to the body.
+        var pill = profilePills()[pillIndex];
+        if (pill && document.activeElement === document.body) {
+          pill.focus();
+        }
+      });
     };
 
     self.handleCompactRowKeydown = function(item, event) {

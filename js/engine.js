@@ -59,6 +59,12 @@
     });
   }
 
+  // Keeps a name's own direction from reordering the sentence it is joined into.
+  // For display only: the isolate characters must never reach storage.
+  function isolateText(value) {
+    return "\u2068" + value + "\u2069";
+  }
+
   ko.extenders.countable = function(target) {
     target.count = ko.computed(function() {
       return target().length;
@@ -394,6 +400,15 @@
 
     self.short_name = ko.pureComputed(function() {
       return reservedNames[self.name()] || pruneText(self.name(), 30);
+    });
+
+    // Lives on the model, not in the page's decorator: rows render as soon as the profile enters
+    // the list, and a binding that finds no property then never updates.
+    self.removeLabel = ko.pureComputed(function() {
+      return "Delete profile " + isolateText(self.short_name());
+    });
+    self.selectLabel = ko.pureComputed(function() {
+      return "Select profile " + isolateText(self.short_name());
     });
 
     self.popupLabel = ko.observable(self.short_name());
@@ -1249,6 +1264,7 @@
     clampInteger: clampInteger,
     copyText: copyText,
     importSuccessMessage: importSuccessMessage,
+    isolateText: isolateText,
     openTab: openTab,
     pruneText: pruneText
   };

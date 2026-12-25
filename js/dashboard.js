@@ -41,6 +41,8 @@ document.addEventListener("DOMContentLoaded", function() {
   function selectionSummary(names) {
     var list = (Array.isArray(names) ? names : []).filter(Boolean).slice().sort(function(left, right) {
       return left.localeCompare(right);
+    }).map(function(name) {
+      return ExtensityUtils.isolateText(name);
     });
     if (!list.length) {
       return "No extensions selected";
@@ -1602,6 +1604,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
   if (typeof window !== "undefined") {
     window.ExtensityDashboardInternals = {
+      selectionSummary: selectionSummary,
       buildDriveStatusDetails: buildDriveStatusDetails,
       buildDriveStatusHeadline: buildDriveStatusHeadline,
       buildDriveStatusRows: buildDriveStatusRows,

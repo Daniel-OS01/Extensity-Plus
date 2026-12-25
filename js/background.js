@@ -26,7 +26,8 @@ importScripts(
   var driveApplyingPatches = false;
   var urlRuleTimeoutAlarmPrefix = "extensity-url-rule-timeout-";
   var urlEvaluationTimers = {};
-  var tabRuleApplications = {};
+  var ruleTabKeyPrefix = "ruleTab:";
+  var closedTabIds = {};
   var metadataCacheTtlMs = 7 * 24 * 60 * 60 * 1000;
   var webStorePermissionOrigin = "https://chromewebstore.google.com/*";
   var _mgmtCache = null;
@@ -131,6 +132,98 @@ importScripts(
     };
   }
 
+  function ruleTabKey(tabId) {
+    return ruleTabKeyPrefix + tabId;
+  }
+
+  /**
+   * Returns the area holding one "ruleTab:<id>" entry per open tab with an applied URL rule, so the
+   * entries outlive a service worker stop and tabs never overwrite each other.
+   * @return {?Object} The session storage area, or null in browsers without chrome.storage.session.
+   */
+  function ruleTabArea() {
+    return (chrome.storage && chrome.storage.session) || null;
+  }
+
+  async function saveRuleApplication(tabId, application) {
+    var area = ruleTabArea();
+    if (!area) {
+      return;
+    }
+    var values = {};
+    values[ruleTabKey(tabId)] = application;
+    await chromeCall(area, "set", [values]);
+  }
+
+  async function clearRuleApplication(tabId) {
+    var area = ruleTabArea();
+    if (area) {
+      await chromeCall(area, "remove", [ruleTabKey(tabId)]);
+    }
+  }
+
+  function enabledIdsInRuleTabs(stored) {
+    return Object.keys(stored).filter(function(key) {
+      return key.indexOf(ruleTabKeyPrefix) === 0;
+    }).reduce(function(result, key) {
+      return result.concat(stored[key].enabledIds);
+    }, []);
+  }
+
+  async function loadEnabledIdsInOpenTabs() {
+    var area = ruleTabArea();
+    return area ? enabledIdsInRuleTabs(await chromeCall(area, "get", [null])) : [];
+  }
+
+  /**
+   * Removes a closed tab's rule application and returns it.
+   * @param {number} tabId - The closed tab.
+   * @return {Promise<Object>} `application` (null when no rule applied) and `releasedIds`, the
+   *   extensions it enabled that no other open tab enabled too.
+   */
+  async function takeRuleApplication(tabId) {
+    var area = ruleTabArea();
+    if (!area) {
+      return { application: null, releasedIds: [] };
+    }
+    var key = ruleTabKey(tabId);
+    // Both calls are issued before awaiting: when several tabs close together, each read then sees
+    // the removals of the earlier closes, so exactly the last tab releases a shared extension.
+    var results = await Promise.all([
+      chromeCall(area, "get", [null]),
+      chromeCall(area, "remove", [key])
+    ]);
+    var application = results[0][key] || null;
+    var others = Object.assign({}, results[0]);
+    delete others[key];
+    var neededIds = enabledIdsInRuleTabs(others);
+    return {
+      application: application,
+      releasedIds: application ? application.enabledIds.filter(function(id) {
+        return neededIds.indexOf(id) === -1;
+      }) : []
+    };
+  }
+
+  /**
+   * Moves a rule application to the tab id that replaced it. Chrome assigns a new id when it
+   * discards a tab, and reports it through tabs.onReplaced without a tabs.onRemoved.
+   * @param {number} addedTabId - The new tab id.
+   * @param {number} removedTabId - The id that no longer exists.
+   */
+  async function moveRuleApplication(addedTabId, removedTabId) {
+    var area = ruleTabArea();
+    if (!area) {
+      return;
+    }
+    var key = ruleTabKey(removedTabId);
+    var application = (await chromeCall(area, "get", [key]))[key];
+    if (application && !closedTabIds[addedTabId]) {
+      await saveRuleApplication(addedTabId, Object.assign({}, application, { tabId: addedTabId }));
+    }
+    await clearRuleApplication(removedTabId);
+  }
+
   /**
    * Appends activity records unless the user disabled the Activity & Log timeline.
    * @param {Object} options - Sync options carrying `activityLogEnabled`.
@@ -198,8 +291,16 @@ importScripts(
       return;
     }
 
+    var neededIds = await loadEnabledIdsInOpenTabs();
+    var releasedEntries = cloneRuleEntries(entry.entries).filter(function(change) {
+      return neededIds.indexOf(change.id) === -1;
+    });
+    if (!releasedEntries.length) {
+      return;
+    }
+
     var current = await loadContext();
-    var disableChanges = cloneRuleEntries(entry.entries).map(function(change) {
+    var disableChanges = releasedEntries.map(function(change) {
       return {
         enabled: false,
         id: change.id,
@@ -2496,8 +2597,16 @@ importScripts(
     return runApplyProfile(names[nextIndex]);
   }
 
-  function clearRuleApplication(tabId) {
-    delete tabRuleApplications[tabId];
+  function cancelRuleEvaluation(tabId) {
+    if (urlEvaluationTimers[tabId]) {
+      clearTimeout(urlEvaluationTimers[tabId]);
+      delete urlEvaluationTimers[tabId];
+    }
+  }
+
+  function retireTabId(tabId) {
+    closedTabIds[tabId] = true;
+    cancelRuleEvaluation(tabId);
   }
 
   /**
@@ -2508,6 +2617,9 @@ importScripts(
    */
   async function evaluateRulesForUrl(url, tabId) {
     var current = await loadContext();
+    if (closedTabIds[tabId]) {
+      return buildState();
+    }
     var analysis = urlRules.analyzeUrl(url, current.localState.urlRules);
     var desired = analysis.finalChanges;
     var desiredEntries = Object.keys(desired).map(function(extensionId) {
@@ -2544,9 +2656,9 @@ importScripts(
 
     if (tabId != null) {
       if (desiredEntries.length) {
-        tabRuleApplications[tabId] = buildRuleApplication(desiredEntries, url, tabId);
+        await saveRuleApplication(tabId, buildRuleApplication(desiredEntries, url, tabId));
       } else {
-        clearRuleApplication(tabId);
+        await clearRuleApplication(tabId);
       }
     }
 
@@ -2576,12 +2688,14 @@ importScripts(
    * @param {string} url - The URL to evaluate.
    */
   function scheduleRuleEvaluation(tabId, url) {
-    if (urlEvaluationTimers[tabId]) {
-      clearTimeout(urlEvaluationTimers[tabId]);
-      delete urlEvaluationTimers[tabId];
+    cancelRuleEvaluation(tabId);
+    if (closedTabIds[tabId]) {
+      return;
     }
     if (!urlRules.isSupportedUrl(url)) {
-      clearRuleApplication(tabId);
+      clearRuleApplication(tabId).catch(function(error) {
+        logger.error("url_rule_clear_failed", { message: error && error.message });
+      });
       return;
     }
 
@@ -2908,16 +3022,26 @@ importScripts(
     scheduleRuleEvaluation(details.tabId, details.url);
   });
 
-  addChromeListener(chrome.tabs && chrome.tabs.onRemoved, function(tabId) {
-    var application = tabRuleApplications[tabId];
-    delete tabRuleApplications[tabId];
-    if (!application || !application.enabledIds.length) { return; }
+  addChromeListener(chrome.tabs && chrome.tabs.onReplaced, function(addedTabId, removedTabId) {
+    retireTabId(removedTabId);
+    moveRuleApplication(addedTabId, removedTabId).catch(function(error) {
+      logger.error("rule_tab_replace_failed", { message: error && error.message });
+    });
+  });
 
-    loadContext().then(function(ctx) {
+  addChromeListener(chrome.tabs && chrome.tabs.onRemoved, function(tabId) {
+    retireTabId(tabId);
+    takeRuleApplication(tabId).then(async function(taken) {
+      var application = taken.application;
+      if (!taken.releasedIds.length) {
+        return;
+      }
+
+      var ctx = await loadContext();
       var options = ctx.options || {};
       var disableOnClose = !!options.urlRuleDisableOnClose;
       var minutes = Number(options.urlRuleTimeoutMinutes || 0);
-      var entries = application.enabledIds.map(function(id) {
+      var entries = taken.releasedIds.map(function(id) {
         var ruleEntry = application.entriesById[id] || {};
         return {
           enabled: true,

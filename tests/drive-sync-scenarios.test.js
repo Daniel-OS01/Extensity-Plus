@@ -787,3 +787,40 @@ test("an edit made while a sync reads Drive is kept and reaches the other device
 test("an edit made during the upload itself is kept and reaches the other device", async () => {
   await editDuringSync((method) => method === "PATCH", 2);
 });
+
+const PERIODIC_ALARM = "extensity-drive-auto-sync";
+const STARTUP_ALARM = "extensity-drive-startup-sync";
+const SCHEDULED_SYNC = { driveAutoSyncIntervalMinutes: 60, driveSyncOnStartup: true, driveTimeBasedSync: true };
+
+test("a worker restart keeps the periodic alarm countdown and arms no startup sync", async () => {
+  const drive = new FakeDrive();
+  let a = await boot("A", drive, SCHEDULED_SYNC);
+  const scheduled = plain(a.alarms[PERIODIC_ALARM]);
+  assert.equal(scheduled.periodInMinutes, 60);
+  a = await a.restart();
+  assert.equal(a.alarms[STARTUP_ALARM], undefined);
+  assert.deepEqual(plain(a.alarms[PERIODIC_ALARM]), scheduled);
+});
+
+test("a browser start arms the startup sync", async () => {
+  const drive = new FakeDrive();
+  let a = await boot("A", drive, SCHEDULED_SYNC);
+  a = await a.restart();
+  a.chrome.runtime.onStartup._fns.forEach((fn) => fn());
+  await settle(120);
+  assert.ok(a.alarms[STARTUP_ALARM], "startup sync was not scheduled");
+});
+
+test("a worker restart creates a missing periodic alarm and replaces a stale one", async () => {
+  const drive = new FakeDrive();
+  let a = await boot("A", drive, SCHEDULED_SYNC);
+  delete a.alarms[PERIODIC_ALARM];
+  a = await a.restart();
+  assert.equal(a.alarms[PERIODIC_ALARM].periodInMinutes, 60);
+  await a.chrome.storage.sync.set({ driveAutoSyncIntervalMinutes: 30 });
+  a = await a.restart();
+  assert.equal(a.alarms[PERIODIC_ALARM].periodInMinutes, 30);
+  await a.chrome.storage.sync.set({ driveTimeBasedSync: false });
+  a = await a.restart();
+  assert.equal(a.alarms[PERIODIC_ALARM], undefined);
+});

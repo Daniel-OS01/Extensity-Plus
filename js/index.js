@@ -342,7 +342,7 @@ document.addEventListener("DOMContentLoaded", function() {
         var profileName = profile.name();
         var isMember = !!memberMap[profileName];
         return {
-          label: profile.short_name() + " \u00b7 " + (isMember ? "Remove" : "Add"),
+          label: ExtensityUtils.isolateText(profile.short_name()) + " \u00b7 " + (isMember ? "Remove" : "Add"),
           active: isMember,
           toggleFn: function() {
             if (!expandedId) { return false; }

@@ -3324,7 +3324,7 @@ test("popup profile pills expose real profile titles and a Base icon", () => {
 
   assert.match(
     html,
-    /<div class="profile-row" data-sbind="click: selectProfile, attr:\{title: profileTooltip\}">/
+    /<div class="profile-pill keyboard-row" role="button" tabindex="0" data-sbind="click: selectProfile, [^>]*>\s*<div class="profile-row" data-sbind="attr:\{title: profileTooltip\}">/
   );
   assert.match(
     html,
@@ -4456,4 +4456,17 @@ test("names joined into one string are wrapped in first-strong isolates", () => 
 
   assert.equal(summary([]), "No extensions selected");
   assert.equal(summary(["b", "a", "c"]), "\u2068a\u2069, \u2068b\u2069 +1");
+});
+
+test("selecting a profile marks it as the current one at once", async () => {
+  const state = stalePageState();
+  const { vm } = await openPageWithRecordingApi("profiles.js", state);
+  // The page binds current_name, which keeps the computed awake and updated in subscription order.
+  vm.current_name.subscribe(() => {});
+  const marked = () => vm.profiles.items().filter((profile) => profile.isActive()).map((profile) => profile.name());
+
+  vm.profiles.items().filter((profile) => !profile.reserved()).forEach((profile) => {
+    vm.select(profile);
+    assert.deepEqual(marked(), [profile.name()]);
+  });
 });

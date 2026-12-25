@@ -74,8 +74,8 @@
     <h1>Profiles</h1>
     <ul class="items" aria-label="Profiles" data-sbind="foreach: listedProfiles">
       <li class="app" data-sbind="css: {active: isActive()}">
-        <div class="profile-pill keyboard-row" role="button" tabindex="0" data-sbind="event:{keydown: pillKeydown}, attr:{'aria-label': pillAriaLabel, 'aria-pressed': isActive || 'false'}">
-          <div class="profile-row" data-sbind="click: selectProfile, attr:{title: profileTooltip}">
+        <div class="profile-pill keyboard-row" role="button" tabindex="0" data-sbind="click: selectProfile, event:{keydown: pillKeydown}, attr:{'aria-label': pillAriaLabel, 'aria-pressed': isActive || 'false'}">
+          <div class="profile-row" data-sbind="attr:{title: profileTooltip}">
             <i class="fa fa-check" data-sbind="visible: showPillCheck"></i>
             <i class="fa fa-lightbulb-o" data-sbind="visible: showAlwaysOnIcon"></i>
             <i class="fa fa-home" data-sbind="visible: showBaseIcon"></i>

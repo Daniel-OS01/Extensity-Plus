@@ -407,6 +407,9 @@
     self.removeLabel = ko.pureComputed(function() {
       return "Delete profile " + isolateText(self.short_name());
     });
+    self.selectLabel = ko.pureComputed(function() {
+      return "Select profile " + isolateText(self.short_name());
+    });
 
     self.popupLabel = ko.observable(self.short_name());
 

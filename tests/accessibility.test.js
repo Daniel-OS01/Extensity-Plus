@@ -110,6 +110,7 @@ test("a bare ProfileModel names its delete button and follows a rename", async (
   assert.equal(profile.removeLabel(), "Delete profile \u2068Work\u2069");
   profile.name("Play");
   assert.equal(profile.removeLabel(), "Delete profile \u2068Play\u2069");
+  assert.equal(profile.selectLabel(), "Select profile \u2068Play\u2069");
 });
 
 for (const key of ["Enter", " "]) {
@@ -169,6 +170,8 @@ test("popup pill markup is a named toggle button inside a plain list item", () =
   const html = read("index.html");
   const pill = tagWith(html, "pillKeydown");
   assert.match(pill, /^<div class="profile-pill keyboard-row" role="button" tabindex="0"/);
+  // A screen reader clicks the element that has the button role, not a child of it.
+  assert.match(pill, /data-sbind="click: selectProfile, /);
   assert.match(pill, /'aria-label': pillAriaLabel, 'aria-pressed': isActive \|\| 'false'/);
   assert.doesNotMatch(html, /<li[^>]*role="button"/);
   assert.match(html, /<ul class="items" aria-label="Profiles" data-sbind="foreach: listedProfiles">/);
@@ -216,7 +219,7 @@ test("disclosure buttons expose their expanded state", () => {
 test("Profiles page rows are real, named buttons that mark the current profile", () => {
   const html = read("profiles.html");
   assert.equal((html.match(/<button type="button" class="profile-select[^>]*'aria-current': /g) || []).length, 4);
-  assert.match(tagWith(html, "checked: selected, clickBubble"), /'aria-label': 'Select profile ' \+ short_name\(\)/);
+  assert.match(tagWith(html, "checked: selected, clickBubble"), /'aria-label': selectLabel/);
   assert.match(tagWith(html, "remove-profile"), /'aria-label': removeLabel/);
 });
 

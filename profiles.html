@@ -134,7 +134,7 @@
 
         <ul class="items" data-sbind="foreach: profiles.items, attr:{dir: profileNameDir}">
           <li data-sbind="visible: listVisible, click: activate, css:{active: isActive}">
-            <input type="checkbox" data-sbind="checked: selected, clickBubble: false, attr:{'aria-label': 'Select profile ' + short_name()}" />
+            <input type="checkbox" data-sbind="checked: selected, clickBubble: false, attr:{'aria-label': selectLabel}" />
             <span class="profile-color-dot" data-sbind="attr:{style: 'background:' + color()}"></span>
             <i class="fa" data-sbind="attr:{class: 'fa ' + icon()}"></i>
             <button type="button" class="profile-select profile-name-text" data-sbind="text: short_name, attr:{'aria-current': isActive || 'false'}"></button>

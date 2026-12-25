@@ -314,9 +314,10 @@ document.addEventListener("DOMContentLoaded", function() {
     };
 
     self.syncCurrentProfileFlags = function() {
-      var currentName = self.current_name();
+      // Runs while current_profile notifies, when the current_name computed can still be stale.
+      var currentProfile = self.current_profile();
       self.profiles.items().forEach(function(profile) {
-        profile.isActive(profile.name() === currentName);
+        profile.isActive(!!currentProfile && profile.name() === currentProfile.name());
       });
     };
 

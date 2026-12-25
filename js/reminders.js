@@ -30,6 +30,18 @@
     });
   }
 
+  // Resolves to null when the extension is no longer installed.
+  async function findExtension(extensionId) {
+    try {
+      return await chromeCall(chrome.management, "get", [extensionId]);
+    } catch (error) {
+      if (error.message.indexOf("Failed to find extension with id") === 0) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
   async function syncReminderQueue(queue, changes, options, context) {
     var source = context && context.source ? context.source : "manual";
     var nextQueue = Array.isArray(queue) ? queue.slice() : [];
@@ -72,6 +84,14 @@
       return queue;
     }
 
+    var extension = await findExtension(entry.extensionId);
+
+    if (!extension || !extension.enabled) {
+      var remaining = removeEntry(queue, entry.extensionId);
+      await storage.saveLocalState({ reminderQueue: remaining });
+      return remaining;
+    }
+
     var nextQueue = queue.map(function(item) {
       if (item.alarmName !== alarmName) {
         return item;
@@ -87,8 +107,8 @@
     await chromeCall(chrome.notifications, "create", [
       storage.makeId("notification"),
       {
-        iconUrl: "images/icon128.png",
-        message: "This extension is still enabled. Review whether you still need it active.",
+        iconUrl: chrome.runtime.getURL("images/icon128.png"),
+        message: "\"" + extension.name + "\" is still enabled. Review whether you still need it active.",
         title: "Extensity reminder",
         type: "basic"
       }

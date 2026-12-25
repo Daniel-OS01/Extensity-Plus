@@ -66,10 +66,13 @@
     var labelCount = canonical.split(".").filter(Boolean).length;
     var suggestWww = hadWww || labelCount === 2;
 
+    // URL drops default ports, so a port here is one the pattern must keep to match.
+    var canonicalHost = parsed.port ? canonical + ":" + parsed.port : canonical;
+
     return {
-      canonicalHost: canonical,
+      canonicalHost: canonicalHost,
       hostname: hostname,
-      pattern: "*://" + canonical + "/*",
+      pattern: "*://" + canonicalHost + "/*",
       reason: "",
       suggestWww: suggestWww,
       supported: true

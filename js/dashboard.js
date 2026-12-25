@@ -167,7 +167,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
   var DRAFT_HASH_MAX = 512;
   var DRAFT_PATTERN_SAFE = /^[A-Za-z0-9.\-:*\/]+$/;
-  var DRAFT_HOST_SAFE = /^[a-z0-9.\-]+$/;
+  var DRAFT_HOST_SAFE = /^[a-z0-9.\-]+(:\d+)?$/;
   var DRAFT_EXTENSION_ID_SAFE = /^[a-z0-9_-]{1,64}$/i;
 
   function resolveDraftEnableIds(draft, extensions) {

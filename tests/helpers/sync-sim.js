@@ -194,13 +194,20 @@ function createDevice(name, drive, config = {}) {
     description: "", enabled: true, homepageUrl: "", icons: [], id: id, installType: "normal",
     mayDisable: true, name: "Ext " + id.slice(-1), optionsUrl: "", type: "extension", version: "1.0"
   }));
-  const alarms = {};
+  const alarms = Object.assign({}, config.alarms);
   const errors = [];
   const chrome = {
     alarms: {
       _alarms: alarms,
       clear(alarmName, cb) { delete alarms[alarmName]; if (cb) { cb(true); } },
-      create(alarmName, info) { alarms[alarmName] = info; },
+      create(alarmName, info) {
+        alarms[alarmName] = {
+          name: alarmName,
+          periodInMinutes: info.periodInMinutes,
+          scheduledTime: Date.now() + info.delayInMinutes * 60000
+        };
+      },
+      get(alarmName, cb) { cb(alarms[alarmName]); },
       onAlarm: event()
     },
     commands: { onCommand: event() },
@@ -296,10 +303,12 @@ function createDevice(name, drive, config = {}) {
       await new Promise((r) => setTimeout(r, 60));
     },
     stopTimers() { timers.forEach((t) => clearTimeout(t)); },
-    // Simulates a service-worker/browser restart: fresh module state, same persisted storage.
+    // Simulates a service-worker restart: fresh module state, same persisted storage and alarms.
+    // A browser start is this followed by firing runtime.onStartup.
     async restart() {
       device.stopTimers();
       const next = createDevice(name, drive, Object.assign({}, config, {
+        alarms: alarms,
         seed: { local: chrome.storage.local._data, sync: chrome.storage.sync._data }
       }));
       await settle(120);

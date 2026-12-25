@@ -259,3 +259,28 @@ test("buildHostnamePattern: IDN hostnames are punycoded", () => {
   assert.equal(info.supported, true);
   assert.ok(info.hostname.indexOf("xn--") === 0);
 });
+
+test("buildHostnamePattern: keeps a non-default port so the pattern matches its source URL", () => {
+  const api = loadUrlRules().ExtensityUrlRules;
+  const info = api.buildHostnamePattern("http://localhost:3000/a");
+  assert.equal(info.pattern, "*://localhost:3000/*");
+  assert.equal(info.canonicalHost, "localhost:3000");
+  assert.equal(info.hostname, "localhost");
+  assert.equal(api.matchUrl("http://localhost:3000/a", info.pattern, "wildcard"), true);
+});
+
+test("buildHostnamePattern: the www variant of a URL with a port matches", () => {
+  const api = loadUrlRules().ExtensityUrlRules;
+  const url = "https://www.example.com:8443/a";
+  const info = api.buildHostnamePattern(url);
+  assert.equal(info.pattern, "*://example.com:8443/*");
+  assert.equal(info.suggestWww, true);
+  // Same composition the dashboard uses for its "also match www" sibling rule.
+  assert.equal(api.matchUrl(url, "*://www." + info.canonicalHost + "/*", "wildcard"), true);
+});
+
+test("buildHostnamePattern: a default port leaves the pattern without a port", () => {
+  const info = loadUrlRules().ExtensityUrlRules.buildHostnamePattern("https://example.com:443/a");
+  assert.equal(info.canonicalHost, "example.com");
+  assert.equal(info.pattern, "*://example.com/*");
+});

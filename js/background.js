@@ -1649,6 +1649,20 @@ importScripts(
     }
   }
 
+  function wantedDriveSyncMinutes(options) {
+    if (!options.driveSync || !options.driveTimeBasedSync) {
+      return null;
+    }
+    return Math.max(15, Number(options.driveAutoSyncIntervalMinutes) || 60);
+  }
+
+  function createDriveSyncAlarm(minutes) {
+    chrome.alarms.create(driveSyncAlarmName, {
+      delayInMinutes: minutes,
+      periodInMinutes: minutes
+    });
+  }
+
   /**
    * Reschedules the periodic Drive synchronization alarm based on the current sync options.
    */
@@ -1657,15 +1671,30 @@ importScripts(
       return;
     }
     await chromeCall(chrome.alarms, "clear", [driveSyncAlarmName]);
-    var options = await storage.loadSyncOptions();
-    if (!options.driveSync || !options.driveTimeBasedSync) {
+    var minutes = wantedDriveSyncMinutes(await storage.loadSyncOptions());
+    if (minutes !== null) {
+      createDriveSyncAlarm(minutes);
+    }
+  }
+
+  /**
+   * Brings the periodic Drive sync alarm in line with the options at worker start.
+   * A matching alarm is left alone: recreating it on every wake would restart its
+   * countdown and it might never fire.
+   */
+  async function ensureDriveSyncAlarm() {
+    if (!hasChromeMethod(chrome.alarms, "get") || !hasChromeMethod(chrome.alarms, "clear") || !hasChromeMethod(chrome.alarms, "create")) {
       return;
     }
-    var minutes = Math.max(15, Number(options.driveAutoSyncIntervalMinutes) || 60);
-    chrome.alarms.create(driveSyncAlarmName, {
-      delayInMinutes: minutes,
-      periodInMinutes: minutes
-    });
+    var minutes = wantedDriveSyncMinutes(await storage.loadSyncOptions());
+    if (minutes === null) {
+      await chromeCall(chrome.alarms, "clear", [driveSyncAlarmName]);
+      return;
+    }
+    var existing = await chromeCall(chrome.alarms, "get", [driveSyncAlarmName]);
+    if (!existing || existing.periodInMinutes !== minutes) {
+      createDriveSyncAlarm(minutes);
+    }
   }
 
   /**
@@ -2535,7 +2564,8 @@ importScripts(
       {
         action: "url_rule",
         pushUndo: false,
-        syncPatch: { activeProfile: null }
+        // A satisfied rule runs on every page load, so it must not touch the profile or sync quota.
+        syncPatch: actualChanges.length ? { activeProfile: null } : null
       }
     );
   }
@@ -2995,9 +3025,7 @@ importScripts(
   }).then(function() {
     return recoverDriveTransaction();
   }).then(function() {
-    return rescheduleDriveSyncAlarm();
-  }).then(function() {
-    return scheduleDriveStartupSync();
+    return ensureDriveSyncAlarm();
   }).catch(function(error) {
     logger.error("initial_migration_failed", { message: error && error.message });
   });

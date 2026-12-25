@@ -767,7 +767,7 @@ document.addEventListener("DOMContentLoaded", function() {
       var allowedProfiles = self.activeProfileOptions().map(function(option) {
         return option.value;
       }).filter(Boolean);
-      var payload = normalizeOptionState(self.options.toJS(), allowedProfiles);
+      var payload = self.options.pickChanged(normalizeOptionState(self.options.toJS(), allowedProfiles));
       return self.performAction(ExtensityApi.saveOptions(payload)).then(function() {
         self.message("Saved!");
         fadeOutMessage("save-result");

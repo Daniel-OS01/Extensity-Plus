@@ -172,3 +172,122 @@ test("formatProfileBadgeLabel: char limit is respected for single-word names in 
   const result = win.ExtensityPopupLabels.formatProfileBadgeLabel("SomeLongName", "compact", 3);
   assert.ok(result.length <= 3, `Compact badge for single-word with char limit 3 must be at most 3 chars, got "${result}"`);
 });
+
+// --- profile name validation on save/add ---
+
+function loadProfilesViewModel(saved) {
+  const windowObj = {};
+  function observable(initial) {
+    let value = initial;
+    const accessor = function(next) {
+      if (arguments.length) { value = next; return accessor; }
+      return value;
+    };
+    accessor.subscribe = function() {};
+    accessor.extend = function() { return accessor; };
+    accessor.push = function(item) { value.push(item); };
+    return accessor;
+  }
+  const ko = {
+    extenders: {},
+    observable,
+    observableArray: (initial) => observable(initial || []),
+    pureComputed(fn) { const computed = () => fn(); computed.subscribe = function() {}; return computed; },
+    applyBindings() {},
+    bindingProvider: {},
+    secureBindingsProvider: function() {}
+  };
+  const ExtensityStorage = loadStorage().ExtensityStorage;
+  loadBrowserScript(path.join(repoRoot, "js/engine.js"), { ko, window: windowObj, self: { ExtensityStorage } });
+  windowObj.ExtensityStorage = ExtensityStorage;
+
+  let domReady;
+  let vm;
+  loadBrowserScript(path.join(repoRoot, "js/profiles.js"), {
+    DismissalsCollection: function() { this.dismiss = function() {}; },
+    ExtensionCollectionModel: function() {
+      this.enabled = () => [];
+      this.extensions = () => [];
+      this.applyState = function() {};
+    },
+    ExtensityApi: {
+      getState: () => new Promise(() => {}),
+      saveProfiles(map) { saved.push(normalize(map)); return new Promise(() => {}); }
+    },
+    OptionsCollection: function() {
+      Object.assign(this, {
+        apply() {},
+        colorScheme: () => "auto",
+        profileDisplay: () => "landscape",
+        profileExtensionSide: () => "left",
+        profileLayoutDirection: () => "ltr",
+        profileNameDirection: () => "ltr",
+        showProfilesExtensionMetadata: () => false
+      });
+    },
+    chrome: { permissions: { contains() {} } },
+    ProfileCollectionModel: windowObj.ProfileCollectionModel,
+    _: { defer(fn) { fn(); } },
+    document: {
+      addEventListener(event, callback) { domReady = callback; },
+      getElementById: () => ({}),
+      body: { setAttribute() {} }
+    },
+    ko: Object.assign({}, ko, { applyBindings(model) { vm = model; } }),
+    window: windowObj
+  });
+  domReady();
+  return vm;
+}
+
+function vmWithProfiles(saved, names) {
+  const vm = loadProfilesViewModel(saved);
+  vm.profiles.applyState({ items: names.map((name) => ({ name, items: ["ext-" + name] })) });
+  return vm;
+}
+
+[
+  { title: "a duplicate name", rename: "B", message: /"B"/ },
+  { title: "a name that duplicates another after trimming", rename: "  B ", message: /"B"/ },
+  { title: "an empty name", rename: "   ", message: /Profile 1 .*empty/ },
+  { title: "a reserved prefix", rename: "__mine", message: /"__mine"/ },
+  { title: "a built-in name already in use", rename: "__base", message: /"__base"/ }
+].forEach(({ title, rename, message }) => {
+  test("profiles save refuses " + title + " without calling the API", () => {
+    const saved = [];
+    const vm = vmWithProfiles(saved, ["__base", "A", "B"]);
+    vm.profiles.items()[1].name(rename);
+    vm.save();
+    assert.equal(saved.length, 0);
+    assert.match(vm.error(), message);
+  });
+});
+
+test("profiles save sends trimmed names", () => {
+  const saved = [];
+  const vm = vmWithProfiles(saved, ["__base", "A"]);
+  vm.profiles.items()[1].name("  Work  ");
+  vm.error("old message");
+  vm.save();
+  assert.deepEqual(Object.keys(saved[0]), ["__base", "Work"]);
+});
+
+test("profiles save is not blocked by an already stored hidden __ profile", () => {
+  const saved = [];
+  const vm = loadProfilesViewModel(saved);
+  vm.applyState({
+    extensions: [],
+    options: {},
+    profiles: { items: [{ name: "__old", items: [] }, { name: "A", items: [] }] }
+  });
+  vm.save();
+  assert.equal(saved.length, 1);
+});
+
+test("profiles add rejects a reserved prefix", () => {
+  const vm = vmWithProfiles([], ["A"]);
+  vm.add_name(" __mine ");
+  vm.add();
+  assert.match(vm.error(), /"__mine"/);
+  assert.equal(vm.profiles.items().length, 1);
+});

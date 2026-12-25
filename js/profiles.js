@@ -39,6 +39,7 @@ document.addEventListener("DOMContentLoaded", function() {
     self.extensionProfileMembership = ko.observable({});
 
     self.version = ko.observable("");
+    var storedNames = [];
 
     self.checkWebStorePermission = function() {
       chrome.permissions.contains(
@@ -202,6 +203,9 @@ document.addEventListener("DOMContentLoaded", function() {
       self.opts.apply(state.options);
       self.ext.applyState(state.extensions);
       self.profiles.applyState(state.profiles);
+      storedNames = self.profiles.items().map(function(profile) {
+        return profile.name();
+      });
       self.decorateProfiles();
 
       self.profiles.items().forEach(function(profile) {
@@ -374,14 +378,9 @@ document.addEventListener("DOMContentLoaded", function() {
     };
 
     self.saveOptionPatch = function(patch) {
-      var nextOptions = self.opts.toJS();
-      Object.keys(patch || {}).forEach(function(key) {
-        nextOptions[key] = patch[key];
-      });
-
       self.busy(true);
       self.error("");
-      return ExtensityApi.saveOptions(nextOptions).then(function(payload) {
+      return ExtensityApi.saveOptions(patch).then(function(payload) {
         self.applyState(payload.state);
         return payload;
       }).catch(function(error) {
@@ -432,6 +431,12 @@ document.addEventListener("DOMContentLoaded", function() {
     self.add = function() {
       var name = (self.add_name() || "").trim();
       if (!name) {
+        return;
+      }
+
+      var nameError = window.ExtensityEngine.profileNameError([name]);
+      if (nameError) {
+        self.error(nameError);
         return;
       }
 
@@ -585,8 +590,21 @@ document.addEventListener("DOMContentLoaded", function() {
     };
 
     self.save = function() {
+      var names = self.profiles.items().map(function(profile) {
+        return (profile.name() || "").trim();
+      });
+      var nameError = window.ExtensityEngine.profileNameError(names, storedNames);
+      if (nameError) {
+        self.error(nameError);
+        return;
+      }
+      self.profiles.items().forEach(function(profile, index) {
+        profile.name(names[index]);
+      });
+
       self.busy(true);
       ExtensityApi.saveProfiles(self.profiles.toMap(), self.profiles.toMeta()).then(function() {
+        self.error("");
         fadeOutMessage("save-result");
         return self.refresh();
       }).catch(function(error) {

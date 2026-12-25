@@ -87,3 +87,25 @@ test("mergeProfileMaps preserves local reserved data when sync keys are absent",
   assert.equal(JSON.stringify(merged.__base), JSON.stringify(["base-local"]));
   assert.equal(JSON.stringify(merged.__favorites), JSON.stringify(["favorite-local"]));
 });
+
+test("profile names that match Object.prototype members merge like any other name", () => {
+  const storage = loadStorage().ExtensityStorage;
+  ["constructor", "toString", "valueOf"].forEach((name) => {
+    const merged = storage.mergeProfileMaps({}, { [name]: ["ext-1"] });
+    assert.equal(JSON.stringify(merged[name]), JSON.stringify(["ext-1"]));
+  });
+});
+
+test("a profile named __proto__ is dropped without changing any prototype", () => {
+  const storage = loadStorage().ExtensityStorage;
+  const hostile = JSON.parse('{"__proto__":["ext-1"],"Work":["ext-2"]}');
+  const plainPrototype = Object.getPrototypeOf(storage.normalizeProfileMap({}));
+  [
+    storage.normalizeProfileMap(hostile),
+    storage.mergeProfileMaps({}, hostile),
+    storage.mergeProfileMaps(hostile, {})
+  ].forEach((map) => {
+    assert.equal(Object.getPrototypeOf(map), plainPrototype);
+    assert.deepEqual(Object.keys(map).sort(), ["Work", "__always_on", "__base", "__favorites"]);
+  });
+});

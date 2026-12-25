@@ -139,6 +139,16 @@
     return "smart";
   }
 
+  // Assigning to "__proto__" replaces an object's prototype instead of adding an entry.
+  function isStorableProfileName(name) {
+    return !!name && name !== "__proto__";
+  }
+
+  // User-supplied names can match Object.prototype members such as "constructor".
+  function getOwnValue(map, name) {
+    return Object.prototype.hasOwnProperty.call(map, name) ? map[name] : undefined;
+  }
+
   function isReservedProfileName(name) {
     return profileNames.indexOf(name) !== -1;
   }
@@ -214,10 +224,10 @@
     var merged = normalizeProfileMap(localMap);
     var syncSource = isObject(syncMap) ? syncMap : {};
     Object.keys(syncSource).forEach(function(name) {
-      if (!name) {
+      if (!isStorableProfileName(name)) {
         return;
       }
-      merged[name] = uniqueArray((merged[name] || []).concat(syncSource[name] || []));
+      merged[name] = uniqueArray((getOwnValue(merged, name) || []).concat(syncSource[name] || []));
     });
     return merged;
   }
@@ -461,7 +471,7 @@
     var result = {};
     var source = isObject(profileMap) ? profileMap : {};
     Object.keys(source).forEach(function(name) {
-      if (!name) {
+      if (!isStorableProfileName(name)) {
         return;
       }
       result[name] = uniqueArray(source[name]);
@@ -480,7 +490,7 @@
     return Object.keys(normalized).sort(function(left, right) {
       return sortProfileName(left).localeCompare(sortProfileName(right));
     }).map(function(name) {
-      var m = meta[name] || {};
+      var m = getOwnValue(meta, name) || {};
       return { name: name, items: normalized[name], color: m.color || null, icon: m.icon || m.emoji || null };
     });
   }

@@ -205,12 +205,14 @@
       self[key] = ko.observable(state[key]);
     });
     self.drivePendingConflict = ko.observable(state.drivePendingConflict || null);
+    var appliedOptions = root.ExtensityStorage.clone(state);
 
     self.apply = function(nextState) {
       var merged = root.ExtensityStorage.mergeDefaults(defaults, nextState || {});
       self.keys.forEach(function(key) {
         self[key](merged[key]);
       });
+      appliedOptions = root.ExtensityStorage.clone(merged);
       self.drivePendingConflict(nextState && nextState.drivePendingConflict || null);
     };
 
@@ -221,23 +223,39 @@
       }, {});
     };
 
+    /**
+     * Keeps only the options that differ from the state last applied to the page.
+     * A page can be older than storage, so saving an unchanged value could revert newer state.
+     * @param {Object} options - Current option values.
+     * @return {Object} The changed option values.
+     */
+    self.pickChanged = function(options) {
+      return self.keys.reduce(function(result, key) {
+        if (JSON.stringify(options[key]) !== JSON.stringify(appliedOptions[key])) {
+          result[key] = options[key];
+        }
+        return result;
+      }, {});
+    };
+
     self.save = function() {
-      return ExtensityApi.saveOptions(self.toJS());
+      return ExtensityApi.saveOptions(self.pickChanged(self.toJS()));
     };
   }
 
-  var reservedNames = {
+  // No prototype: user-supplied names such as "constructor" must not match inherited members.
+  var reservedNames = Object.assign(Object.create(null), {
     "__always_on": "Always On",
     "__base": "Base",
     "__favorites": "Favorites"
-  };
+  });
 
-  var reservedIcons = {
+  var reservedIcons = Object.assign(Object.create(null), {
     "__always_on": "fa-lightbulb-o",
     "__base": "fa-home",
     "__default": "fa-user-circle-o",
     "__favorites": "fa-star"
-  };
+  });
 
   function clampInteger(value, fallback, min, max) {
     var parsed = parseInt(value, 10);
@@ -1186,8 +1204,34 @@
     isChromeWebStoreUrl: isChromeWebStoreUrl
   };
   root.fadeOutMessage = fadeOutMessage;
+  // storedNames are exempt from the "__" rule: such a profile is hidden from the
+  // list, so rejecting one that is already saved would block every later Save.
+  function profileNameError(names, storedNames) {
+    var seen = new Set();
+    var position = 0;
+    for (var i = 0; i < names.length; i++) {
+      var name = String(names[i] || "").trim();
+      var builtIn = Object.prototype.hasOwnProperty.call(reservedNames, name);
+      if (!builtIn) {
+        position += 1;
+      }
+      if (!name) {
+        return "Profile " + position + " in the list has an empty name. Enter a name before saving.";
+      }
+      if (seen.has(name)) {
+        return "More than one profile is named \"" + name + "\". Profile names must be unique.";
+      }
+      if (!builtIn && name.indexOf("__") === 0 && (storedNames || []).indexOf(name) === -1) {
+        return "The profile name \"" + name + "\" cannot start with \"__\", which is reserved.";
+      }
+      seen.add(name);
+    }
+    return null;
+  }
+
   root.ExtensityEngine = {
-    PROFILE_ICONS: PROFILE_ICONS
+    PROFILE_ICONS: PROFILE_ICONS,
+    profileNameError: profileNameError
   };
   root.ExtensityBrowserSync = {
     attachSyncRemoteUpdateListener: attachSyncRemoteUpdateListener,

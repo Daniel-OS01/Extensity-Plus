@@ -4,6 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const { loadBrowserScript } = require("./helpers/load-browser-script");
+const { FakeDrive, createDevice, settle } = require("./helpers/sync-sim");
 
 const repoRoot = path.resolve(__dirname, "..");
 const storageStub = {
@@ -1816,6 +1817,7 @@ test("options none preset keeps font size and zeroes spacing options", async () 
         popupListStyle: this.popupListStyle()
       };
     };
+    this.pickChanged = function(options) { return options; };
   }
 
   let domReady = null;
@@ -1949,6 +1951,7 @@ function buildDriveSyncOptionsHarness(extensityApiOverrides) {
     this.toJS = function() {
       return { fontSizePx: this.fontSizePx() };
     };
+    this.pickChanged = function(options) { return options; };
   }
 
   let domReady = null;
@@ -3144,6 +3147,14 @@ test("options page normalizes activeProfile against loaded profiles and saves No
         localProfiles: this.localProfiles()
       };
     };
+    this.pickChanged = function(options) {
+      return Object.keys(this.toJS()).reduce((result, key) => {
+        if (options[key] !== appliedOptions[key]) {
+          result[key] = options[key];
+        }
+        return result;
+      }, {});
+    };
   }
 
   loadBrowserScript(path.join(repoRoot, "js/options.js"), {
@@ -3237,13 +3248,16 @@ test("options page normalizes activeProfile against loaded profiles and saves No
   assert.equal(appliedOptions.activeProfile, null);
   assert.equal(capturedVm.localProfilesLabel(), "Chrome sync storage");
 
+  await capturedVm.save();
+  assert.deepEqual(normalize(savedPayloads), [{}], "an unedited page must not send values it only displays");
+
+  capturedVm.applyState({
+    options: { activeProfile: "Work", lastDriveSync: null, localProfiles: false },
+    profiles: { items: profiles }
+  });
   capturedVm.options.activeProfile(null);
   await capturedVm.save();
-
-  assert.equal(savedPayloads.length, 1);
-  assert.equal(savedPayloads[0].activeProfile, null);
-  assert.equal(savedPayloads[0].localProfiles, false);
-  assert.equal(savedPayloads[0].lastDriveSync, null);
+  assert.deepEqual(normalize(savedPayloads[1]), { activeProfile: null });
 });
 
 test("popup template avoids secure-binding context variables", () => {
@@ -4157,4 +4171,246 @@ test("importing URL rules merges by id and never drops existing rules", async ()
   assert.equal(merged[1].urlPattern, "new.example");
   // ...and the new rule is appended.
   assert.equal(merged[2].name, "Added");
+});
+
+test("profile labels and icons do not read Object.prototype members", () => {
+  const observable = (initial) => {
+    let value = initial;
+    return function(next) {
+      if (arguments.length) {
+        value = next;
+      }
+      return value;
+    };
+  };
+  const root = {
+    ExtensityStorage: { uniqueArray: (items) => Array.from(new Set(items)) }
+  };
+  loadBrowserScript(path.join(repoRoot, "js/engine.js"), {
+    ko: { extenders: {}, observable, observableArray: observable, pureComputed: (read) => read },
+    window: root
+  });
+
+  ["constructor", "toString", "valueOf"].forEach((name) => {
+    const profile = new root.ProfileModel(name, [], { icon: "fa-rocket" });
+    assert.equal(profile.short_name(), name);
+    assert.equal(profile.icon(), "fa-rocket");
+    assert.equal(root.ExtensityPopupLabels.formatProfileBadgeLabel(name, "full", 4), name);
+  });
+  assert.equal(new root.ProfileModel("__base", []).short_name(), "Base");
+  assert.equal(new root.ProfileModel("__base", []).icon(), "fa-home");
+});
+
+test("background reports unknown profiles named like Object.prototype members", async () => {
+  const device = createDevice("A", new FakeDrive());
+  await settle(120);
+  for (const name of ["constructor", "toString", "valueOf", "__proto__"]) {
+    const applied = await device.send({ type: "APPLY_PROFILE", profileName: name });
+    assert.equal(applied.ok, false);
+    assert.equal(applied.error, "Unknown profile: " + name);
+  }
+  const assigned = await device.send({
+    type: "ASSIGN_EXTENSION_PROFILE", extensionId: "extaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", profileName: "constructor"
+  });
+  assert.equal(assigned.error, "Unknown profile: constructor");
+});
+
+function loadImportBackground(writes, stored = {}) {
+  const root = loadBackgroundModule({
+    ExtensityImportExport: loadBrowserScript(path.join(repoRoot, "js/import-export.js"), {
+      self: { ExtensityStorage: loadModule("js/storage.js").ExtensityStorage }
+    }).ExtensityImportExport,
+    ExtensityUrlRules: loadModule("js/url-rules.js").ExtensityUrlRules,
+    ExtensityStorage: {
+      loadLocalState: async () => ({ reminderQueue: [], urlRules: stored.urlRules || [] }),
+      saveLocalState: async (patch) => { writes.push(normalize(patch)); },
+      saveProfiles: async () => {},
+      saveSyncOptions: async () => { writes.push({ options: true }); },
+      makeId: (prefix) => `${prefix}-new`,
+      uniqueArray: (items) => Array.from(new Set(items || []))
+    }
+  });
+  return root.ExtensityBackground;
+}
+
+function fullBackup(overrides = {}) {
+  return {
+    version: "2.0.0",
+    exportScope: "full",
+    settings: {},
+    profiles: {},
+    aliases: { "ext-1": "Alias" },
+    groups: { g1: { color: "#123456", extensionIds: ["ext-1"], fixed: true, id: "g1", name: "Group" } },
+    groupOrder: ["g1"],
+    urlRules: [{ active: false, disableIds: ["ext-1"], enableIds: [], id: "r1", matchMethod: "regex", name: "Rule", timeout: 5, urlPattern: "a" }],
+    localState: {
+      eventHistory: [{ id: "e1", action: "x" }],
+      undoStack: [{ changes: [] }]
+    },
+    ...overrides
+  };
+}
+
+async function importAndReadLocalPatch(envelope) {
+  const writes = [];
+  // The later extension apply step fails on the stub; only the writes before it matter here.
+  await assert.rejects(loadImportBackground(writes).importBackup({ envelope }));
+  return writes.find((patch) => patch.urlRules);
+}
+
+test("full backup import round-trips valid entries unchanged", async () => {
+  const backup = fullBackup();
+  const patch = await importAndReadLocalPatch(normalize(backup));
+  assert.deepEqual(patch.aliases, backup.aliases);
+  assert.deepEqual(patch.groups, backup.groups);
+  assert.deepEqual(patch.groupOrder, backup.groupOrder);
+  assert.deepEqual(patch.urlRules, backup.urlRules);
+  assert.deepEqual(patch.eventHistory, backup.localState.eventHistory);
+  assert.deepEqual(patch.undoStack, backup.localState.undoStack);
+});
+
+test("full backup import drops malformed entries before writing", async () => {
+  const valid = fullBackup();
+  const junk = [null, 5, "x", []];
+  const patch = await importAndReadLocalPatch(fullBackup({
+    aliases: { "ext-1": "Alias", "ext-2": null, "ext-3": 4 },
+    groups: { ...valid.groups, bad: null, worse: "x" },
+    groupOrder: ["bad", "g1", "worse"],
+    urlRules: [...junk, ...valid.urlRules],
+    localState: {
+      eventHistory: [...junk, ...valid.localState.eventHistory],
+      undoStack: [...junk, ...valid.localState.undoStack]
+    }
+  }));
+  assert.deepEqual(patch.aliases, valid.aliases);
+  assert.deepEqual(patch.groups, valid.groups);
+  assert.deepEqual(patch.groupOrder, valid.groupOrder);
+  assert.deepEqual(patch.urlRules, valid.urlRules);
+  assert.deepEqual(patch.eventHistory, valid.localState.eventHistory);
+  assert.deepEqual(patch.undoStack, valid.localState.undoStack);
+});
+
+test("full backup import writes nothing when a rule cannot be normalized", async () => {
+  const writes = [];
+  const envelope = fullBackup({ urlRules: [{ name: 5 }] });
+  await assert.rejects(loadImportBackground(writes).importBackup({ envelope }), { name: "TypeError" });
+  assert.deepEqual(writes, []);
+});
+
+test("URL rules import survives null incoming and stored entries", async () => {
+  const writes = [];
+  const background = loadImportBackground(writes, { urlRules: [null, { id: "r0" }] });
+  const result = await background.mergeImportedUrlRules([null, { id: "r1" }]);
+  assert.equal(result.added, 1);
+  assert.deepEqual(writes[0].urlRules.map((rule) => rule.id), ["r0", "r1"]);
+});
+
+// Loads a page script with the real engine, storage defaults and Knockout. Only the message
+// channel is stubbed, so saves are recorded exactly as the background would receive them.
+async function openPageWithRecordingApi(script, state) {
+  const ko = require("../js/libs/knockout-3.5.1.js");
+  const saves = [];
+  const event = { addListener() {} };
+  const chrome = {
+    permissions: { contains(descriptor, callback) { callback(true); } },
+    runtime: {
+      lastError: null,
+      onMessage: event,
+      sendMessage(message, callback) {
+        if (message.type === "SAVE_OPTIONS") {
+          saves.push(normalize(message.options));
+        }
+        callback({ ok: true, payload: { state } });
+      }
+    },
+    storage: {
+      local: { get(keys, callback) { callback({}); }, set(values, callback) { if (callback) { callback(); } } },
+      onChanged: event
+    },
+    tabs: { create() {} }
+  };
+  const windowRoot = { addEventListener() {}, close() {}, location: { hash: "" } };
+  const element = {
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    classList: { add() {}, remove() {}, toggle() {} },
+    className: "",
+    setAttribute() {},
+    style: { setProperty() {} }
+  };
+  let domReady = null;
+  let pageVm = null;
+  const globals = {
+    _: Object.assign((items) => ({ find: (predicate) => (items || []).find(predicate) }), {
+      defer(fn) { fn(); },
+      delay(fn) { fn(); }
+    }),
+    chrome,
+    document: {
+      addEventListener(name, callback) { if (name === "DOMContentLoaded") { domReady = callback; } },
+      body: element,
+      documentElement: element,
+      getElementById() { return null; },
+      querySelectorAll() { return []; }
+    },
+    ko: Object.assign(Object.create(ko), {
+      applyBindings(vm) { pageVm = vm; },
+      bindingProvider: {},
+      secureBindingsProvider: function() {}
+    }),
+    window: windowRoot
+  };
+
+  loadBrowserScript(path.join(repoRoot, "js/storage.js"), { ...globals, self: windowRoot, window: windowRoot });
+  loadBrowserScript(path.join(repoRoot, "js/engine.js"), globals);
+  loadBrowserScript(path.join(repoRoot, "js/" + script), { ...windowRoot, ...globals });
+  domReady();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return { saves, vm: pageVm };
+}
+
+function stalePageState() {
+  return {
+    extensions: [],
+    localState: {},
+    options: { activeProfile: "Z", profileDisplay: "landscape", profileMeta: { A: { color: "#111111" } }, sortMode: "recent", viewMode: "list" },
+    profiles: { items: [{ items: [], name: "A" }, { items: [], name: "Z" }], localProfiles: false }
+  };
+}
+
+test("popup view and sort buttons save only their own setting", async () => {
+  const { saves, vm } = await openPageWithRecordingApi("index.js", stalePageState());
+
+  vm.toggleViewMode();
+  vm.setSortMode("alpha");
+
+  assert.deepEqual(saves, [{ viewMode: "grid" }, { sortMode: "alpha" }]);
+});
+
+test("profiles page layout buttons save only the layout setting", async () => {
+  const { saves, vm } = await openPageWithRecordingApi("profiles.js", stalePageState());
+
+  await vm.setLayoutPortrait();
+
+  assert.deepEqual(saves, [{ profileDisplay: "portrait" }]);
+});
+
+test("dashboard Drive settings save only the fields edited on the page", async () => {
+  const { saves, vm } = await openPageWithRecordingApi("dashboard.js", stalePageState());
+
+  vm.options.driveSyncOnStartup(true);
+  vm.saveDriveSettings();
+
+  assert.deepEqual(saves, [{ driveSyncOnStartup: true }]);
+});
+
+test("options page save sends only edited settings, and activeProfile only when the user changed it", async () => {
+  const { saves, vm } = await openPageWithRecordingApi("options.js", stalePageState());
+
+  vm.options.showHeader(false);
+  await vm.save();
+  vm.options.activeProfile("A");
+  await vm.save();
+
+  assert.deepEqual(saves, [{ showHeader: false }, { activeProfile: "A" }]);
 });

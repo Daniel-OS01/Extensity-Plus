@@ -1272,8 +1272,11 @@ document.addEventListener("DOMContentLoaded", function() {
     }
 
     function handleDriveSyncError(err) {
-      self.error((err && err.message) || "Drive sync failed.");
-      return self.refresh().catch(function() {});
+      var message = (err && err.message) || "Drive sync failed.";
+      // refresh() clears self.error through performAction, so the message is set after it settles.
+      return self.refresh().catch(function() {}).then(function() {
+        self.error(message);
+      });
     }
 
     self.driveSyncNow = function() {

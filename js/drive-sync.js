@@ -2635,7 +2635,7 @@
   /**
    * Synchronize configured extension data with its Google Drive app data file.
    * Supports pull, push, and bidirectional merge flows with conflict detection, previews, failsafe checks, backups, and transaction tracking.
-   * @param {Object} [options] - Synchronization settings, including required `loadContext`, `savePatches`, `saveDriveMeta`, and `saveSyncOptions` callbacks and optional conflict, backup, transaction, and audit callbacks.
+   * @param {Object} [options] - Synchronization settings, including required `loadContext`, `savePatches`, `saveDriveMeta`, and `saveSyncOptions` callbacks and optional conflict, backup, transaction, audit, and `runExclusive` callbacks.
    * @return {Object} The synchronization status, changes, conflicts, and associated Drive file ID.
    * @throws {Error} If Drive authentication or configuration is invalid, required callbacks are missing, or synchronization fails.
    */
@@ -2670,6 +2670,7 @@
     var saveTransaction = config.saveTransaction;
     var clearTransaction = config.clearTransaction;
     var appendAudit = config.appendAudit;
+    var runExclusive = config.runExclusive || function(operation) { return operation(); };
     if (
       typeof loadContext !== "function"
       || typeof savePatches !== "function"
@@ -3012,11 +3013,22 @@
         }
       }
       if (localDiffers) {
-        await assertLocalUnchanged(localFingerprint);
-        localWriteStarted = true;
-        await savePatches(buildPatchesFromEnvelope(localResultEnvelope, categoryFlags), {
-          direction: direction === "pull" ? "pull" : "merge",
-          source: "drive"
+        // The exclusive step can wait behind other operations. Recovery after a stop in that wait
+        // would roll back what they saved, so the journal is closed until the write itself.
+        if (typeof clearTransaction === "function") {
+          await clearTransaction();
+        }
+        // One exclusive step: an edit saved between the check and the write would be overwritten.
+        await runExclusive(async function() {
+          await assertLocalUnchanged(localFingerprint);
+          if (typeof saveTransaction === "function") {
+            await saveTransaction(transaction);
+          }
+          localWriteStarted = true;
+          await savePatches(buildPatchesFromEnvelope(localResultEnvelope, categoryFlags), {
+            direction: direction === "pull" ? "pull" : "merge",
+            source: "drive"
+          });
         });
         transaction.phase = "local_written";
         if (typeof saveTransaction === "function") {
@@ -3032,6 +3044,10 @@
       });
       if (typeof savePendingConflict === "function") {
         await savePendingConflict(null);
+      }
+      // Closed before the audit, which can wait: recovery would undo the finished sync.
+      if (typeof clearTransaction === "function") {
+        await clearTransaction();
       }
       var changedCategoryIds = remoteSummary.concat(localSummary).filter(function(entry) {
         return entry.added || entry.deleted || entry.changed;
@@ -3050,9 +3066,6 @@
           status: status,
           trigger: trigger
         });
-      }
-      if (typeof clearTransaction === "function") {
-        await clearTransaction();
       }
       return buildSyncResult(status, {
         changes: remoteSummary.concat(localSummary),

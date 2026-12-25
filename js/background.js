@@ -34,6 +34,48 @@ importScripts(
   var _mgmtCacheTime = 0;
   var _mgmtCacheEnabled = true;
   var _mgmtCacheTtlMs = 10000;
+  var operationQueue = Promise.resolve();
+  var operationQueueHoldMs = 10000;
+  var queuedMessageTypes = [
+    "APPLY_PROFILE",
+    "ASSIGN_EXTENSION_PROFILE",
+    "CLEAR_ACTIVITY_LOG",
+    "IMPORT_BACKUP",
+    "RESTORE_DRIVE_SYNC_BACKUP",
+    "SAVE_ALIAS",
+    "SAVE_GROUPS",
+    "SAVE_OPTIONS",
+    "SAVE_PROFILES",
+    "SAVE_URL_RULES",
+    "SELECT_DRIVE_SYNC_FILE",
+    "SET_EXTENSION_STATE",
+    "TOGGLE_ALL",
+    "UNDO_LAST",
+    "UPDATE_EXTENSION_PROFILE_MEMBERSHIP",
+    "UPDATE_EXTENSION_TOOLBAR_PINNED"
+  ];
+
+  /**
+   * Runs state-changing operations one after another, so none overwrites another's update.
+   * Call it only from entry points: an operation that waits for another queued one stalls the queue.
+   * @param {Function} operation - Starts the operation and returns its promise.
+   * @return {Promise} The operation's own outcome.
+   */
+  function enqueueOperation(operation) {
+    var result = operationQueue.then(operation);
+    operationQueue = operationQueue.then(function() {
+      return new Promise(function(release) {
+        // Enabling an extension can open a Chrome permission prompt that waits for the user.
+        var timer = setTimeout(release, operationQueueHoldMs);
+        function finish() {
+          clearTimeout(timer);
+          release();
+        }
+        result.then(finish, finish);
+      });
+    });
+    return result;
+  }
 
   /**
    * Applies runtime options that live outside storage: the management cache and whether the
@@ -1774,8 +1816,11 @@ importScripts(
    */
   function driveSyncCallbacks() {
     return {
-      appendAudit: appendDriveAudit,
+      appendAudit: function(payload) {
+        return enqueueOperation(function() { return appendDriveAudit(payload); });
+      },
       clearTransaction: clearDriveTransaction,
+      runExclusive: enqueueOperation,
       saveBackup: saveDriveBackup,
       saveDriveMeta: saveDriveMeta,
       savePatches: applyDrivePatches,
@@ -2779,7 +2824,7 @@ importScripts(
       return;
     }
     if (!urlRules.isSupportedUrl(url)) {
-      clearRuleApplication(tabId).catch(function(error) {
+      enqueueOperation(function() { return clearRuleApplication(tabId); }).catch(function(error) {
         logger.error("url_rule_clear_failed", { message: error && error.message });
       });
       return;
@@ -2787,7 +2832,7 @@ importScripts(
 
     urlEvaluationTimers[tabId] = setTimeout(function() {
       delete urlEvaluationTimers[tabId];
-      evaluateRulesForUrl(url, tabId).catch(function(error) {
+      enqueueOperation(function() { return evaluateRulesForUrl(url, tabId); }).catch(function(error) {
         logger.error("url_rule_failed", { message: error && error.message });
       });
     }, 300);
@@ -2899,6 +2944,13 @@ importScripts(
     }
   }
 
+  async function dispatchMessage(message) {
+    if (queuedMessageTypes.indexOf(message.type) === -1) {
+      return handleMessage(message);
+    }
+    return enqueueOperation(function() { return handleMessage(message); });
+  }
+
   /**
    * Runs available data migrations during extension initialization.
    *
@@ -2924,7 +2976,7 @@ importScripts(
   }
 
   addChromeListener(chrome.runtime && chrome.runtime.onInstalled, function() {
-    runMigrations().then(function() {
+    enqueueOperation(runMigrations).then(function() {
       return scheduleDriveStartupSync();
     }).catch(function(error) {
       logger.error("migration_failed", { message: error && error.message });
@@ -2932,7 +2984,7 @@ importScripts(
   });
 
   addChromeListener(chrome.runtime && chrome.runtime.onStartup, function() {
-    runMigrations().then(function() {
+    enqueueOperation(runMigrations).then(function() {
       return scheduleDriveStartupSync();
     }).catch(function(error) {
       logger.error("startup_migration_failed", { message: error && error.message });
@@ -3050,7 +3102,7 @@ importScripts(
   });
 
   addChromeListener(chrome.runtime && chrome.runtime.onMessage, function(message, sender, sendResponse) {
-    handleMessage(message).then(function(payload) {
+    dispatchMessage(message).then(function(payload) {
       sendResponse({ ok: true, payload: payload });
     }).catch(function(error) {
       sendResponse({
@@ -3065,21 +3117,21 @@ importScripts(
 
   addChromeListener(chrome.commands && chrome.commands.onCommand, function(command) {
     if (command === "toggle-all-extensions") {
-      runToggleAll().catch(function(error) {
+      enqueueOperation(runToggleAll).catch(function(error) {
         logger.error("toggle_all_command_failed", { message: error && error.message });
       });
       return;
     }
 
     if (command === "cycle-next-profile") {
-      cycleProfiles(1).catch(function(error) {
+      enqueueOperation(function() { return cycleProfiles(1); }).catch(function(error) {
         logger.error("cycle_next_profile_failed", { message: error && error.message });
       });
       return;
     }
 
     if (command === "cycle-previous-profile") {
-      cycleProfiles(-1).catch(function(error) {
+      enqueueOperation(function() { return cycleProfiles(-1); }).catch(function(error) {
         logger.error("cycle_previous_profile_failed", { message: error && error.message });
       });
     }
@@ -3111,14 +3163,15 @@ importScripts(
 
   addChromeListener(chrome.tabs && chrome.tabs.onReplaced, function(addedTabId, removedTabId) {
     retireTabId(removedTabId);
-    moveRuleApplication(addedTabId, removedTabId).catch(function(error) {
+    enqueueOperation(function() { return moveRuleApplication(addedTabId, removedTabId); }).catch(function(error) {
       logger.error("rule_tab_replace_failed", { message: error && error.message });
     });
   });
 
   addChromeListener(chrome.tabs && chrome.tabs.onRemoved, function(tabId) {
     retireTabId(tabId);
-    takeRuleApplication(tabId).then(async function(taken) {
+    enqueueOperation(async function() {
+      var taken = await takeRuleApplication(tabId);
       var application = taken.application;
       if (!taken.releasedIds.length) {
         return;
@@ -3162,7 +3215,7 @@ importScripts(
           triggeredBy: "rule",
           url: application.url || ""
         });
-        applyExtensionChanges(disableChanges, { source: "rule" }, {
+        await applyExtensionChanges(disableChanges, { source: "rule" }, {
           action: "url_rule_close",
           historyRecords: closeDebugRecord ? [closeDebugRecord] : [],
           pushUndo: false
@@ -3188,11 +3241,11 @@ importScripts(
         url: application.url || ""
       });
       if (timeoutDebugRecord) {
-        appendDebugHistoryRecords([timeoutDebugRecord]).catch(function(err) {
+        await appendDebugHistoryRecords([timeoutDebugRecord]).catch(function(err) {
           logger.warn("rule_timeout_debug_history_failed", { message: err && err.message });
         });
       }
-      scheduleUrlRuleTimeoutDisable(entries, minutes, tabId).catch(function(err) {
+      await scheduleUrlRuleTimeoutDisable(entries, minutes, tabId).catch(function(err) {
         logger.error("rule_timeout_schedule_failed", { message: err && err.message });
       });
     }).catch(function(err) {
@@ -3202,13 +3255,13 @@ importScripts(
 
   addChromeListener(chrome.alarms && chrome.alarms.onAlarm, function(alarm) {
     if (reminders.isReminderAlarm(alarm.name)) {
-      reminders.handleAlarm(alarm.name).catch(function(error) {
+      enqueueOperation(function() { return reminders.handleAlarm(alarm.name); }).catch(function(error) {
         logger.error("reminder_alarm_failed", { message: error && error.message });
       });
       return;
     }
     if (isUrlRuleTimeoutAlarm(alarm.name)) {
-      handleUrlRuleTimeoutAlarm(alarm.name).catch(function(error) {
+      enqueueOperation(function() { return handleUrlRuleTimeoutAlarm(alarm.name); }).catch(function(error) {
         logger.error("url_rule_timeout_alarm_failed", { message: error && error.message });
       });
       return;
@@ -3231,10 +3284,10 @@ importScripts(
     }
   });
 
-  runMigrations().then(function() {
-    return initializeSyncRevisionMarkers();
-  }).then(function() {
-    return recoverDriveTransaction();
+  enqueueOperation(async function() {
+    await runMigrations();
+    await initializeSyncRevisionMarkers();
+    await recoverDriveTransaction();
   }).then(function() {
     return ensureDriveSyncAlarm();
   }).catch(function(error) {

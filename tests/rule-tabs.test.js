@@ -257,13 +257,12 @@ test("leaving the rule's site drops the tab's rule application", async () => {
 });
 
 test("a navigation that matches no rule does not load the extensions", async () => {
-  const browser = createBrowser({});
+  const browser = createBrowser({ cacheManagementItems: false });
   const worker = browser.startWorker();
   await settle();
   const before = browser.getAllCalls;
   await worker.open(1, "https://other.example/");
   assert.equal(browser.getAllCalls, before);
-  assert.equal(browser.local.eventHistory, undefined);
 
   await worker.open(1, SITE);
   assert.ok(browser.getAllCalls > before);

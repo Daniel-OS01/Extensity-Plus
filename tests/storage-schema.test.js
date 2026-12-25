@@ -66,7 +66,7 @@ test("local defaults include all required state keys", () => {
 
   const requiredKeys = [
     "aliases", "bulkToggleRestore", "eventHistory", "groupOrder",
-    "groups", "lastSyncError", "reminderQueue", "recentlyUsed",
+    "groups", "installFirstSeenAt", "lastSyncError", "reminderQueue", "recentlyUsed",
     "undoStack", "urlRules", "usageCounters", "webStoreMetadata"
   ];
 

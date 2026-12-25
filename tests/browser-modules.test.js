@@ -1817,6 +1817,7 @@ test("options none preset keeps font size and zeroes spacing options", async () 
         popupListStyle: this.popupListStyle()
       };
     };
+    this.pickChanged = function(options) { return options; };
   }
 
   let domReady = null;
@@ -1950,6 +1951,7 @@ function buildDriveSyncOptionsHarness(extensityApiOverrides) {
     this.toJS = function() {
       return { fontSizePx: this.fontSizePx() };
     };
+    this.pickChanged = function(options) { return options; };
   }
 
   let domReady = null;
@@ -3145,6 +3147,14 @@ test("options page normalizes activeProfile against loaded profiles and saves No
         localProfiles: this.localProfiles()
       };
     };
+    this.pickChanged = function(options) {
+      return Object.keys(this.toJS()).reduce((result, key) => {
+        if (options[key] !== appliedOptions[key]) {
+          result[key] = options[key];
+        }
+        return result;
+      }, {});
+    };
   }
 
   loadBrowserScript(path.join(repoRoot, "js/options.js"), {
@@ -3238,13 +3248,16 @@ test("options page normalizes activeProfile against loaded profiles and saves No
   assert.equal(appliedOptions.activeProfile, null);
   assert.equal(capturedVm.localProfilesLabel(), "Chrome sync storage");
 
+  await capturedVm.save();
+  assert.deepEqual(normalize(savedPayloads), [{}], "an unedited page must not send values it only displays");
+
+  capturedVm.applyState({
+    options: { activeProfile: "Work", lastDriveSync: null, localProfiles: false },
+    profiles: { items: profiles }
+  });
   capturedVm.options.activeProfile(null);
   await capturedVm.save();
-
-  assert.equal(savedPayloads.length, 1);
-  assert.equal(savedPayloads[0].activeProfile, null);
-  assert.equal(savedPayloads[0].localProfiles, false);
-  assert.equal(savedPayloads[0].lastDriveSync, null);
+  assert.deepEqual(normalize(savedPayloads[1]), { activeProfile: null });
 });
 
 test("popup template avoids secure-binding context variables", () => {
@@ -4389,4 +4402,15 @@ test("dashboard Drive settings save only the fields edited on the page", async (
   vm.saveDriveSettings();
 
   assert.deepEqual(saves, [{ driveSyncOnStartup: true }]);
+});
+
+test("options page save sends only edited settings, and activeProfile only when the user changed it", async () => {
+  const { saves, vm } = await openPageWithRecordingApi("options.js", stalePageState());
+
+  vm.options.showHeader(false);
+  await vm.save();
+  vm.options.activeProfile("A");
+  await vm.save();
+
+  assert.deepEqual(saves, [{ showHeader: false }, { activeProfile: "A" }]);
 });

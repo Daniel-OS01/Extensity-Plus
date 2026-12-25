@@ -2535,7 +2535,8 @@ importScripts(
       {
         action: "url_rule",
         pushUndo: false,
-        syncPatch: { activeProfile: null }
+        // A satisfied rule runs on every page load, so it must not touch the profile or sync quota.
+        syncPatch: actualChanges.length ? { activeProfile: null } : null
       }
     );
   }

@@ -1027,3 +1027,96 @@ test("focusOrCreateDashboardTab creates a new tab when none exists", async () =>
   assert.equal(createCalls[0].active, true);
   assert.ok(createCalls[0].url.indexOf("dashboard.html") !== -1);
 });
+
+// --- URL rule evaluation and activeProfile ---
+
+async function evaluateRuleOnPageLoad(extensionEnabled) {
+  let tabUpdatedListener = null;
+  const syncPatches = [];
+  const enabledCalls = [];
+  const urlRulesRoot = loadBrowserScript(path.join(repoRoot, "js/url-rules.js"), {
+    self: { ExtensityStorage: { makeId(prefix) { return prefix; }, uniqueArray(items) { return items || []; } } }
+  });
+
+  loadBrowserScript(path.join(repoRoot, "js/background.js"), {
+    chrome: createChromeStub({
+      management: {
+        getAll(callback) {
+          callback([{ id: "ext-a", name: "Alpha", type: "extension", enabled: extensionEnabled, mayDisable: true }]);
+        },
+        onInstalled: { addListener() {} },
+        setEnabled(id, enabled, callback) {
+          enabledCalls.push([id, enabled]);
+          callback();
+        }
+      },
+      tabs: {
+        onActivated: { addListener() {} },
+        onRemoved: { addListener() {} },
+        onUpdated: { addListener(listener) { tabUpdatedListener = listener; } }
+      }
+    }),
+    fetch: async function() { throw new Error("Unexpected fetch in unit test."); },
+    importScripts() {},
+    self: {
+      ExtensityDriveSync: {},
+      ExtensityHistory: {
+        createEventRecord(record) { return record; },
+        createRecords() { return []; },
+        appendHistory(existing) { return existing || []; }
+      },
+      ExtensityImportExport: {},
+      ExtensityLogger: {
+        debug() {}, info() {}, warn() {}, error() {},
+        getLevel() { return "warn"; }, setLevel() {},
+        loadLevel(cb) { if (cb) cb("warn"); }, subscribe() {},
+        getEntries() { return []; }, clearEntries() {},
+        readShared(cb) { if (cb) cb([]); }, clearShared() {},
+        LEVELS: ["none", "error", "warn", "info", "debug"]
+      },
+      ExtensityMigrations: {
+        migrateLegacyLocalStorage: async function() { return false; },
+        migratePopupListStyle: async function() { return false; },
+        migrateTo2_0_0: async function() { return false; }
+      },
+      ExtensityReminders: {
+        syncReminderQueue: async function(queue) { return queue || []; }
+      },
+      ExtensityStorage: {
+        clone(value) { return JSON.parse(JSON.stringify(value)); },
+        loadLocalState: async function() {
+          return {
+            installFirstSeenAt: { "ext-a": 1 },
+            urlRules: [{ id: "rule-1", urlPattern: "*://example.com/*", enableIds: ["ext-a"] }]
+          };
+        },
+        loadProfiles: async function() { return { map: {}, meta: {} }; },
+        loadSyncOptions: async function() { return { activeProfile: "Work" }; },
+        saveLocalState: async function() {},
+        saveSyncOptions: async function(patch) { syncPatches.push(normalize(patch)); },
+        uniqueArray(items) { return Array.from(new Set(items || [])); }
+      },
+      ExtensityUrlRules: urlRulesRoot.ExtensityUrlRules
+    }
+  });
+
+  tabUpdatedListener(7, { status: "complete" }, { id: 7, url: "https://example.com/page" });
+  // Rule evaluation is debounced by 300ms.
+  await new Promise((resolve) => setTimeout(resolve, 450));
+
+  return { enabledCalls, syncPatches };
+}
+
+test("URL rule that is already satisfied keeps activeProfile and makes no sync write", async () => {
+  const result = await evaluateRuleOnPageLoad(true);
+
+  assert.deepEqual(result.enabledCalls, []);
+  assert.deepEqual(result.syncPatches, []);
+});
+
+test("URL rule that changes an extension clears activeProfile", async () => {
+  const result = await evaluateRuleOnPageLoad(false);
+
+  assert.deepEqual(result.enabledCalls, [["ext-a", true]]);
+  assert.deepEqual(result.syncPatches, [{ activeProfile: null }]);
+});

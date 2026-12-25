@@ -142,3 +142,12 @@ test("popup template uses fa-link button bound to addActiveSiteToUrlRulesAction"
   assert.match(html, /enable: addActiveSiteEnabled/);
   assert.match(html, /<i class="fa fa-link"/);
 });
+
+test("parseRuleDraft accepts a host with a port", () => {
+  const win = loadDashboard();
+  const result = win.ExtensityDashboardInternals.parseRuleDraft(
+    "#rules?draftId=rule-x&host=localhost%3A3000&pattern=*%3A%2F%2Flocalhost%3A3000%2F*&suggestWww=0&source=add_active_site"
+  );
+  assert.equal(result.host, "localhost:3000");
+  assert.equal(result.pattern, "*://localhost:3000/*");
+});

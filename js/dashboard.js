@@ -993,6 +993,9 @@ document.addEventListener("DOMContentLoaded", function() {
         }
         return payload;
       }).catch(function(error) {
+        if (error.state) {
+          self.applyState(error.state);
+        }
         self.error(error.message);
         throw error;
       }).finally(function() {
@@ -1179,6 +1182,9 @@ document.addEventListener("DOMContentLoaded", function() {
         self.applyState(payload.state);
         self.message(ExtensityUtils.importSuccessMessage(payload.importScope));
       }).catch(function(error) {
+        if (error.state) {
+          self.applyState(error.state);
+        }
         self.error(error.message);
       }).finally(function() {
         self.busy(false);

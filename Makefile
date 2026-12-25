@@ -12,6 +12,7 @@ dist: clean copy minify pack
 copy:
 	@echo "### Copying files"
 	cp -R $(DIRS) $(FILES) $(DIST)
+	find $(DIST)/images -type f ! -name 'icon*.png' -delete
 	@if [ -n "$$EXTENSITY_DRIVE_CLIENT_ID" ]; then \
 		node scripts/set-drive-oauth-client-id.js --manifest-path $(DIST)/manifest.json; \
 	elif [ -f config/drive-oauth-client-id.local ]; then \

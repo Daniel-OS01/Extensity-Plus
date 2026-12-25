@@ -105,6 +105,7 @@
     drivePendingConflict: null,
     driveSyncBackups: [],
     driveSyncTxn: null,
+    installFirstSeenAt: {},
     reminderQueue: [],
     recentlyUsed: [],
     toolbarPins: [],

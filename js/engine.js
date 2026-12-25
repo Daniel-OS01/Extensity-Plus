@@ -99,6 +99,7 @@
         if (!response || !response.ok) {
           var err = new Error(response && response.error ? response.error : "Unexpected extension response.");
           err.code = (response && response.code) || null;
+          err.state = (response && response.state) || null;
           reject(err);
           return;
         }

@@ -818,6 +818,20 @@ test("Makefile minifies every first-party script in js/", () => {
   }
 });
 
+test("Makefile ships every image the extension references", () => {
+  const makefile = fs.readFileSync(path.join(repoRoot, "Makefile"), "utf8");
+  assert.match(makefile, /find \$\(DIST\)\/images -type f ! -name 'icon\*\.png' -delete/);
+  const files = ["manifest.json"]
+    .concat(fs.readdirSync(repoRoot).filter((name) => name.endsWith(".html")))
+    .concat(["js", "styles"].flatMap((dir) => fs.readdirSync(path.join(repoRoot, dir)).filter((name) => /\.(js|css)$/.test(name)).map((name) => dir + "/" + name)));
+  const referenced = files.flatMap((name) => fs.readFileSync(path.join(repoRoot, name), "utf8").match(/images\/[\w.-]+/g) || []);
+  assert.ok(referenced.length > 0);
+  for (const image of referenced) {
+    assert.match(image, /^images\/icon.*\.png$/, image + " is stripped from the build");
+    assert.ok(fs.existsSync(path.join(repoRoot, image)), image + " does not exist");
+  }
+});
+
 test("dashboard source refreshes Drive status and exposes the dashboard action", () => {
   const source = fs.readFileSync(path.join(repoRoot, "js/dashboard.js"), "utf8");
   const html = fs.readFileSync(path.join(repoRoot, "dashboard.html"), "utf8");

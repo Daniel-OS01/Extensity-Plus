@@ -4,6 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const { loadBrowserScript } = require("./helpers/load-browser-script");
+const { createDevice, settle } = require("./helpers/sync-sim");
 
 const repoRoot = path.resolve(__dirname, "..");
 const backgroundSource = fs.readFileSync(path.join(repoRoot, "js/background.js"), "utf8");
@@ -1120,3 +1121,203 @@ test("URL rule that changes an extension clears activeProfile", async () => {
   assert.deepEqual(result.enabledCalls, [["ext-a", true]]);
   assert.deepEqual(result.syncPatches, [{ activeProfile: null }]);
 });
+
+// --- Partial failure of extension changes ---
+
+const EXT_A = "extaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1";
+const EXT_B = "extaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2";
+const EXT_C = "extaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3";
+
+// Rejects setEnabled for the ids in the returned set, the way Chrome reports it (runtime.lastError).
+function failSetEnabled(device, ids) {
+  const failing = new Set(ids);
+  const management = device.chrome.management;
+  const original = management.setEnabled;
+  management.setEnabled = function(id, enabled, callback) {
+    if (!failing.has(id)) {
+      original(id, enabled, callback);
+      return;
+    }
+    device.chrome.runtime.lastError = { message: "blocked " + id.slice(-1) };
+    callback();
+    device.chrome.runtime.lastError = null;
+  };
+  return failing;
+}
+
+async function createFailingDevice(t, ids, config) {
+  const device = createDevice("partial", null, config);
+  t.after(() => device.stopTimers());
+  const failing = failSetEnabled(device, ids);
+  await settle();
+  return { device, failing };
+}
+
+function enabledIds(state) {
+  return state.extensions.filter((item) => item.enabled).map((item) => item.id).sort();
+}
+
+test("a partly failed profile records only the successful change and names the failed extension", async (t) => {
+  const { device } = await createFailingDevice(t, [EXT_B]);
+  await device.ok({ type: "SAVE_PROFILES", profiles: { Work: [EXT_C] } });
+
+  const response = await device.send({ type: "APPLY_PROFILE", profileName: "Work" });
+
+  assert.equal(response.ok, false);
+  assert.equal(response.code, "extension_changes_failed");
+  assert.equal(response.error, "1 of 2 extension changes failed: Ext 2 (blocked 2)");
+  assert.deepEqual(enabledIds(response.state), [EXT_B, EXT_C]);
+  assert.equal(response.state.options.activeProfile, "Work");
+
+  const undoStack = await device.local("undoStack");
+  assert.equal(undoStack.length, 1);
+  assert.deepEqual(undoStack[0].snapshot, { [EXT_A]: true, [EXT_C]: true });
+  const records = (await device.local("eventHistory")).filter((item) => item.action === "apply_profile");
+  assert.deepEqual(records.map((item) => item.extensionId), [EXT_A]);
+  assert.deepEqual(await device.local("usageCounters"), { [EXT_A]: 1 });
+
+  const undone = await device.ok({ type: "UNDO_LAST" });
+  assert.deepEqual(enabledIds(undone.state), [EXT_A, EXT_B, EXT_C]);
+});
+
+test("a failed disable keeps the reminder of the extension that is still enabled", async (t) => {
+  const { device, failing } = await createFailingDevice(t, []);
+  await device.ok({ type: "SAVE_OPTIONS", options: { enableReminders: true } });
+  for (const extensionId of [EXT_A, EXT_B]) {
+    await device.ok({ type: "SET_EXTENSION_STATE", extensionId, enabled: false });
+    await device.ok({ type: "SET_EXTENSION_STATE", extensionId, enabled: true });
+  }
+  failing.add(EXT_B);
+
+  assert.equal((await device.send({ type: "TOGGLE_ALL" })).ok, false);
+
+  assert.deepEqual((await device.local("reminderQueue")).map((item) => item.extensionId), [EXT_B]);
+});
+
+test("when every change fails nothing is recorded and every failure is named", async (t) => {
+  const { device } = await createFailingDevice(t, [EXT_A, EXT_B, EXT_C]);
+  const keys = ["undoStack", "eventHistory", "usageCounters", "recentlyUsed", "bulkToggleRestore"];
+  const before = await Promise.all(keys.map((key) => device.local(key)));
+
+  const response = await device.send({ type: "TOGGLE_ALL" });
+
+  assert.equal(
+    response.error,
+    "3 of 3 extension changes failed: Ext 1 (blocked 1); Ext 2 (blocked 2); Ext 3 (blocked 3)"
+  );
+  assert.deepEqual(await Promise.all(keys.map((key) => device.local(key))), before);
+});
+
+test("toggle all with one failure is restored by a second toggle all", async (t) => {
+  const { device } = await createFailingDevice(t, [EXT_B]);
+
+  const disabled = await device.send({ type: "TOGGLE_ALL" });
+  assert.equal(disabled.ok, false);
+  assert.deepEqual(enabledIds(disabled.state), [EXT_B]);
+
+  const restored = await device.ok({ type: "TOGGLE_ALL" });
+  assert.deepEqual(enabledIds(restored.state), [EXT_A, EXT_B, EXT_C]);
+  assert.deepEqual(await device.local("bulkToggleRestore"), []);
+});
+
+test("a partly failed restore keeps the failed extension for the next toggle all", async (t) => {
+  const { device, failing } = await createFailingDevice(t, []);
+  await device.ok({ type: "TOGGLE_ALL" });
+  failing.add(EXT_B);
+
+  assert.equal((await device.send({ type: "TOGGLE_ALL" })).ok, false);
+  assert.deepEqual(await device.local("bulkToggleRestore"), [EXT_B]);
+
+  failing.clear();
+  const restored = await device.ok({ type: "TOGGLE_ALL" });
+  assert.deepEqual(enabledIds(restored.state), [EXT_A, EXT_B, EXT_C]);
+});
+
+test("a partly failed undo keeps its entry and can be retried", async (t) => {
+  const { device, failing } = await createFailingDevice(t, []);
+  await device.ok({ type: "TOGGLE_ALL" });
+  failing.add(EXT_B);
+
+  assert.equal((await device.send({ type: "UNDO_LAST" })).ok, false);
+  assert.equal((await device.local("undoStack")).length, 1);
+
+  failing.clear();
+  const undone = await device.ok({ type: "UNDO_LAST" });
+  assert.deepEqual(enabledIds(undone.state), [EXT_A, EXT_B, EXT_C]);
+  assert.deepEqual(await device.local("undoStack"), []);
+});
+
+async function buildInterruptedDriveSeed(t) {
+  const { device } = await createFailingDevice(t, []);
+  await device.ok({ type: "SET_EXTENSION_STATE", extensionId: EXT_A, enabled: false });
+  const { envelope } = await device.ok({ type: "EXPORT_BACKUP" });
+  return {
+    local: {
+      ...device.chrome.storage.local._data,
+      driveSyncBackups: [{ at: 1, id: "backup-1", localBackup: envelope }],
+      driveSyncTxn: { backupRef: "backup-1" }
+    },
+    sync: device.chrome.storage.sync._data
+  };
+}
+
+test("Drive recovery closes the transaction when only extension changes failed", async (t) => {
+  const seed = await buildInterruptedDriveSeed(t);
+  const { device } = await createFailingDevice(t, [EXT_A], { seed });
+  await settle(120);
+
+  assert.equal(await device.local("driveSyncTxn"), null);
+  assert.equal((await device.local("drivePendingConflict")).reason, "transaction_recovered");
+});
+
+test("restoring a Drive backup closes the transaction and still reports failed extensions", async (t) => {
+  const seed = await buildInterruptedDriveSeed(t);
+  const transaction = seed.local.driveSyncTxn;
+  seed.local.driveSyncTxn = null;
+  const { device } = await createFailingDevice(t, [EXT_A], { seed });
+  await settle(120);
+  device.chrome.storage.local._data.driveSyncTxn = transaction;
+
+  const response = await device.send({ type: "RESTORE_DRIVE_SYNC_BACKUP" });
+
+  assert.match(response.error, /Ext 1 \(blocked 1\)/);
+  assert.equal(await device.local("driveSyncTxn"), null);
+});
+
+test("ExtensityApi passes the state of a failed response to the caller", async () => {
+  const state = { extensions: [] };
+  const root = {};
+  loadBrowserScript(path.join(repoRoot, "js/engine.js"), {
+    chrome: {
+      runtime: {
+        lastError: null,
+        sendMessage(message, callback) { callback({ code: null, error: "failed", ok: false, state }); }
+      }
+    },
+    ko: { extenders: {} },
+    window: root
+  });
+  await assert.rejects(root.ExtensityApi.toggleAll(), (error) => {
+    assert.deepEqual(error.state, state);
+    return true;
+  });
+});
+
+for (const page of ["index", "dashboard", "options"]) {
+  test(`${page} performAction shows the state that comes with an error`, async () => {
+    const source = fs.readFileSync(path.join(repoRoot, `js/${page}.js`), "utf8");
+    const body = source.match(/self\.performAction = (function\(request\) \{[\s\S]*?\n {4}\});/)[1];
+    const calls = [];
+    const self = {
+      applyState(state) { calls.push(["state", state]); },
+      busy() {},
+      error(message) { if (message) { calls.push(["error", message]); } }
+    };
+    const performAction = new Function("self", `return ${body};`)(self);
+    const failure = Object.assign(new Error("Ext 2 failed"), { state: { extensions: [] } });
+
+    await performAction(Promise.reject(failure)).catch((error) => assert.equal(error, failure));
+
+    assert.deepEqual(calls, [["state", failure.state], ["error", "Ext 2 failed"]]);
+  });
+}

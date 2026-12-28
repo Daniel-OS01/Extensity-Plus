@@ -183,3 +183,14 @@ test("SAVE_PROFILES clears activeProfile when the active profile is deleted", as
   assert.equal((await device.state()).options.activeProfile, null);
   assert.equal(device.chrome.storage.sync._data.activeProfile, null);
 });
+
+test("SET_EXTENSION_STATE rejects a non-boolean enabled value and leaves the extension unchanged", async (t) => {
+  const device = await boot(t);
+  await setState(device, E1, false);
+  const before = (await device.state()).extensions.find((item) => item.id === E1).enabled;
+  const response = await device.send({ type: "SET_EXTENSION_STATE", extensionId: E1, enabled: "false" });
+  assert.equal(before, false);
+  assert.equal(response.ok, false);
+  assert.equal(response.error, "enabled must be true or false.");
+  assert.equal((await device.state()).extensions.find((item) => item.id === E1).enabled, false);
+});

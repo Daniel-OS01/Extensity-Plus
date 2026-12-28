@@ -2917,9 +2917,12 @@ importScripts(
       case "TEST_URL_RULES":
         return await testUrlRules(message.url);
       case "SET_EXTENSION_STATE":
+        if (typeof message.enabled !== "boolean") {
+          throw new TypeError("enabled must be true or false.");
+        }
         return {
           state: await applyExtensionChanges(
-            [{ enabled: !!message.enabled, id: message.extensionId }],
+            [{ enabled: message.enabled, id: message.extensionId }],
             message.context || { source: "manual" },
             {
               action: "set_extension_state",

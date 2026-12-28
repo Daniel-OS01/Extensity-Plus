@@ -166,6 +166,20 @@ test("popup pill: the accessible name carries the full name and the count", asyn
   assert.equal(page.vm.profiles.items()[1].pillAriaLabel(), "Work, extensions: 2");
 });
 
+test("popup profile pills keep a visible keyboard focus ring", () => {
+  const css = read("styles/index.css");
+  assert.match(css, /#profiles ul\.items li \.profile-pill:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
+  assert.doesNotMatch(css, /#profiles ul\.items li \.profile-pill:focus-visible\s*\{[^}]*outline:\s*none/);
+});
+
+test("popup exposes header, search and main landmarks", () => {
+  const html = read("index.html");
+  assert.match(html, /<section id="header" class="main" role="banner">/);
+  assert.match(html, /<section id="toolbar" class="main" role="navigation" aria-label="Sort extensions">/);
+  assert.match(html, /<section id="search" class="main" role="search"/);
+  assert.match(html, /<section id="content" class="main" role="main"/);
+});
+
 test("popup pill markup is a named toggle button inside a plain list item", () => {
   const html = read("index.html");
   const pill = tagWith(html, "pillKeydown");

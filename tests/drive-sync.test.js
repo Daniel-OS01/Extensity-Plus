@@ -2652,6 +2652,114 @@ test("a download cut off once is read again and the sync completes", async () =>
   assert.deepEqual(plain(captured.patches[0].localState.aliases), { ext1: "Remote Alias" });
 });
 
+test("merge keeps remote-only items whose ids match Object prototype names", () => {
+  const root = loadDriveSync();
+  const api = root.ExtensityDriveSync;
+  const rules = plain(api.mergeCategoryData(
+    "urlRules",
+    [{ id: "r1", name: "R1" }],
+    [{ id: "constructor", name: "Ctor" }],
+    100,
+    200
+  ));
+  assert.deepEqual(rules.map((rule) => rule.id), ["r1", "constructor"]);
+
+  const history = plain(api.mergeCategoryData(
+    "history",
+    [{ id: "h1", timestamp: 1 }],
+    [{ id: "constructor", timestamp: 2 }],
+    100,
+    200
+  ));
+  assert.deepEqual(history.map((entry) => entry.id), ["h1", "constructor"]);
+
+  const profiles = plain(api.mergeCategoryData(
+    "profiles",
+    { map: { Work: ["e1"], __always_on: [], __base: [], __favorites: [] }, meta: {} },
+    { map: { constructor: ["e2"], __always_on: [], __base: [], __favorites: [] }, meta: { constructor: { color: "#123456" } } },
+    100,
+    200
+  ));
+  assert.deepEqual(profiles.map.constructor, ["e2"]);
+  assert.equal(profiles.meta.constructor.color, "#123456");
+
+  const aliases = api.mergeCategoryData(
+    "aliases",
+    { e1: "One" },
+    JSON.parse('{"constructor":"Ctor","toString":"Ts","__proto__":"Proto"}'),
+    100,
+    200
+  );
+  assert.equal(Object.prototype.hasOwnProperty.call(aliases, "constructor"), true);
+  assert.equal(aliases.constructor, "Ctor");
+  assert.equal(aliases.toString, "Ts");
+  assert.equal(Object.prototype.hasOwnProperty.call(aliases, "__proto__"), true);
+  assert.equal(aliases["__proto__"], "Proto");
+
+  const groups = plain(api.mergeCategoryData(
+    "groups",
+    { groupOrder: ["g1"], groups: { g1: { id: "g1", name: "G1", extensionIds: ["e1"] } } },
+    { groupOrder: ["constructor"], groups: { constructor: { id: "constructor", name: "Ctor", extensionIds: ["e2"] } } },
+    100,
+    200
+  ));
+  assert.deepEqual(groups.groupOrder, ["g1", "constructor"]);
+  assert.deepEqual(groups.groups.constructor.extensionIds, ["e2"]);
+});
+
+test("three-way merge keeps a remote profile named constructor", () => {
+  const root = loadDriveSync();
+  const local = {
+    map: { Work: ["e1"], __always_on: [], __base: [], __favorites: [] },
+    meta: {}
+  };
+  const remote = {
+    map: { constructor: ["e2"], __always_on: [], __base: [], __favorites: [] },
+    meta: { constructor: { color: "#123456" } }
+  };
+  const envelope = (profiles) => ({
+    categories: { profiles: { data: profiles, updatedAt: 1 } },
+    exportedAt: 1,
+    version: "2.0.0",
+    writerId: "w"
+  });
+  const merged = root.ExtensityDriveSync.buildThreeWayEnvelope(
+    envelope(local),
+    envelope(remote),
+    { profiles: local },
+    { profiles: true },
+    null,
+    "w",
+    "additive"
+  );
+  const data = plain(merged.envelope.categories.profiles.data);
+  assert.deepEqual(plain(merged.conflicts), []);
+  assert.deepEqual(data.map.Work, ["e1"]);
+  assert.deepEqual(data.map.constructor, ["e2"]);
+  assert.equal(data.meta.constructor.color, "#123456");
+
+  const aliasEnvelope = (aliases) => ({
+    categories: { aliases: { data: aliases, updatedAt: 1 } },
+    exportedAt: 1,
+    version: "2.0.0",
+    writerId: "w"
+  });
+  const aliasMerged = root.ExtensityDriveSync.buildThreeWayEnvelope(
+    aliasEnvelope({ e1: "One" }),
+    aliasEnvelope(JSON.parse('{"__proto__":"Proto"}')),
+    { aliases: { e1: "One" } },
+    { aliases: true },
+    null,
+    "w",
+    "additive"
+  );
+  const aliasData = aliasMerged.envelope.categories.aliases.data;
+  assert.deepEqual(plain(aliasMerged.conflicts), []);
+  assert.equal(aliasData.e1, "One");
+  assert.equal(Object.prototype.hasOwnProperty.call(aliasData, "__proto__"), true);
+  assert.equal(aliasData["__proto__"], "Proto");
+});
+
 test("an unreadable Drive file stops after two downloads and changes nothing", async () => {
   const { captured, run, seen } = truncatedDownloadSync(Infinity);
   await assert.rejects(run(), (error) => {

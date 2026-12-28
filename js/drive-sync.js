@@ -95,6 +95,36 @@
     return JSON.parse(JSON.stringify(value));
   }
 
+  // User-supplied ids can match Object.prototype names such as "constructor".
+  function createMap() {
+    return Object.create(null);
+  }
+
+  function hasOwn(map, key) {
+    return !!map && Object.prototype.hasOwnProperty.call(map, key);
+  }
+
+  function copyOwnKeys(target, source) {
+    Object.keys(isObject(source) ? source : {}).forEach(function(key) {
+      target[key] = source[key];
+    });
+    return target;
+  }
+
+  function unionOwnKeys(maps) {
+    var seen = createMap();
+    var keys = [];
+    maps.forEach(function(map) {
+      Object.keys(map || {}).forEach(function(key) {
+        if (!hasOwn(seen, key)) {
+          seen[key] = true;
+          keys.push(key);
+        }
+      });
+    });
+    return keys;
+  }
+
   function nowMs() {
     return Date.now();
   }
@@ -253,7 +283,7 @@
   // members in a different order would otherwise rewrite Drive on every sync.
   function sortedProfileMap(map) {
     var source = isObject(map) ? map : {};
-    var sorted = {};
+    var sorted = createMap();
     Object.keys(source).forEach(function(profileName) {
       sorted[profileName] = Array.isArray(source[profileName]) ? source[profileName].slice().sort() : [];
     });
@@ -302,23 +332,29 @@
     var local = isObject(localData) ? localData : {};
     var remote = isObject(remoteData) ? remoteData : {};
     // Union all keys; shared keys resolve to the newer side (tie -> local).
+    // Object.assign drops an own "__proto__" key, so copy onto a null-prototype map.
+    var merged = createMap();
     if (remoteIsNewer(localUpdatedAt, remoteUpdatedAt)) {
-      return Object.assign({}, local, remote);
+      copyOwnKeys(merged, local);
+      copyOwnKeys(merged, remote);
+    } else {
+      copyOwnKeys(merged, remote);
+      copyOwnKeys(merged, local);
     }
-    return Object.assign({}, remote, local);
+    return merged;
   }
 
   function mergeUrlRules(localData, remoteData, localUpdatedAt, remoteUpdatedAt) {
     var local = Array.isArray(localData) ? localData : [];
     var remote = Array.isArray(remoteData) ? remoteData : [];
     var remoteNewer = remoteIsNewer(localUpdatedAt, remoteUpdatedAt);
-    var remoteById = {};
+    var remoteById = createMap();
     remote.forEach(function(rule) {
       if (rule && rule.id) {
         remoteById[rule.id] = rule;
       }
     });
-    var localIds = {};
+    var localIds = createMap();
     var merged = [];
     // Local order first; shared ids resolve to the newer side.
     local.forEach(function(rule) {
@@ -326,7 +362,7 @@
         return;
       }
       localIds[rule.id] = true;
-      var counterpart = remoteById[rule.id];
+      var counterpart = hasOwn(remoteById, rule.id) ? remoteById[rule.id] : null;
       if (counterpart && remoteNewer) {
         merged.push(clone(counterpart));
       } else {
@@ -335,7 +371,7 @@
     });
     // Remote-only rules appended, preserving remote order.
     remote.forEach(function(rule) {
-      if (rule && rule.id && !localIds[rule.id]) {
+      if (rule && rule.id && !hasOwn(localIds, rule.id)) {
         merged.push(clone(rule));
       }
     });
@@ -351,14 +387,14 @@
     var localOrder = Array.isArray(local.groupOrder) ? local.groupOrder : [];
     var remoteOrder = Array.isArray(remote.groupOrder) ? remote.groupOrder : [];
     var remoteNewer = remoteIsNewer(localUpdatedAt, remoteUpdatedAt);
-    var mergedGroups = {};
+    var mergedGroups = createMap();
 
     Object.keys(localGroups).forEach(function(groupId) {
       mergedGroups[groupId] = clone(localGroups[groupId]);
     });
     Object.keys(remoteGroups).forEach(function(groupId) {
       var remoteGroup = remoteGroups[groupId];
-      if (!mergedGroups[groupId]) {
+      if (!hasOwn(mergedGroups, groupId)) {
         mergedGroups[groupId] = clone(remoteGroup);
         return;
       }
@@ -374,22 +410,22 @@
     });
 
     var groupOrder = [];
-    var seenOrder = {};
+    var seenOrder = createMap();
     localOrder.forEach(function(groupId) {
-      if (mergedGroups[groupId] && !seenOrder[groupId]) {
+      if (hasOwn(mergedGroups, groupId) && !hasOwn(seenOrder, groupId)) {
         seenOrder[groupId] = true;
         groupOrder.push(groupId);
       }
     });
     remoteOrder.forEach(function(groupId) {
-      if (mergedGroups[groupId] && !seenOrder[groupId]) {
+      if (hasOwn(mergedGroups, groupId) && !hasOwn(seenOrder, groupId)) {
         seenOrder[groupId] = true;
         groupOrder.push(groupId);
       }
     });
     // Include any merged group ids missing from both order lists.
     Object.keys(mergedGroups).forEach(function(groupId) {
-      if (!seenOrder[groupId]) {
+      if (!hasOwn(seenOrder, groupId)) {
         seenOrder[groupId] = true;
         groupOrder.push(groupId);
       }
@@ -404,13 +440,13 @@
   function mergeHistory(localData, remoteData) {
     var local = Array.isArray(localData) ? localData : [];
     var remote = Array.isArray(remoteData) ? remoteData : [];
-    var byId = {};
+    var byId = createMap();
     var order = [];
     [].concat(local, remote).forEach(function(entry) {
       if (!entry || !entry.id) {
         return;
       }
-      if (!byId[entry.id]) {
+      if (!hasOwn(byId, entry.id)) {
         order.push(entry.id);
       }
       byId[entry.id] = entry;
@@ -437,13 +473,13 @@
     var storage = getStorage();
     var local = isObject(localMap) ? localMap : {};
     var remote = isObject(remoteMap) ? remoteMap : {};
-    var merged = {};
+    var merged = createMap();
     // Union membership arrays for every profile so no one-sided members are dropped.
     Object.keys(local).forEach(function(name) {
       merged[name] = storage.uniqueArray(local[name]);
     });
     Object.keys(remote).forEach(function(name) {
-      if (merged[name]) {
+      if (hasOwn(merged, name)) {
         merged[name] = storage.uniqueArray([].concat(merged[name], remote[name] || []));
       } else {
         merged[name] = storage.uniqueArray(remote[name]);
@@ -576,7 +612,7 @@
     if (!isObject(value)) {
       return value;
     }
-    var result = {};
+    var result = createMap();
     Object.keys(value).sort().forEach(function(key) {
       result[key] = canonicalize(value[key]);
     });
@@ -761,7 +797,7 @@
    * @return {Object} Items keyed by category-specific property, membership, metadata, group, or item identifiers.
    */
   function categoryItemMap(categoryId, data) {
-    var result = {};
+    var result = createMap();
     if (categoryId === "options") {
       var options = isObject(data) ? buildOptionsCategoryPayload(data) : {};
       Object.keys(options).forEach(function(key) {
@@ -816,8 +852,8 @@
    */
   function arrayItemKeys(data) {
     var keys = [];
-    var seen = {};
-    var duplicateCounts = {};
+    var seen = createMap();
+    var duplicateCounts = createMap();
     (Array.isArray(data) ? data : []).forEach(function(item) {
       var id = item && (item.id || item.eventId || item.timestamp);
       var key = id ? String(id) : "content:" + hashText(stableSerialize(item));
@@ -934,16 +970,19 @@
       return clone(items);
     }
     if (categoryId === "profiles") {
-      var profiles = { map: {}, meta: {} };
+      var profiles = { map: createMap(), meta: createMap() };
       Object.keys(items).forEach(function(key) {
         if (key.indexOf("profile:") === 0 && items[key]) {
           var existingName = key.slice(8);
-          profiles.map[existingName] = profiles.map[existingName] || [];
+          profiles.map[existingName] = hasOwn(profiles.map, existingName) ? profiles.map[existingName] : [];
         } else if (key.indexOf(PROFILE_MEMBER_KEY_PREFIX) === 0 && items[key]) {
           var member = JSON.parse(key.slice(PROFILE_MEMBER_KEY_PREFIX.length));
           var profileName = member[0];
           var extensionId = member[1];
-          profiles.map[profileName] = (profiles.map[profileName] || []).concat([extensionId]);
+          var members = hasOwn(profiles.map, profileName) && Array.isArray(profiles.map[profileName])
+            ? profiles.map[profileName]
+            : [];
+          profiles.map[profileName] = members.concat([extensionId]);
         } else if (key.indexOf("meta:") === 0) {
           profiles.meta[key.slice(5)] = clone(items[key]);
         }
@@ -1030,9 +1069,9 @@
       var baseItems = categoryItemMap(categoryId, baseData);
       var localItems = categoryItemMap(categoryId, localCategory.data);
       var remoteItems = categoryItemMap(categoryId, remoteCategory.data);
-      var mergedItems = {};
-      var localResultItems = {};
-      var keys = Object.keys(Object.assign({}, baseItems, localItems, remoteItems));
+      var mergedItems = createMap();
+      var localResultItems = createMap();
+      var keys = unionOwnKeys([baseItems, localItems, remoteItems]);
       keys.forEach(function(itemId) {
         var baseHas = Object.prototype.hasOwnProperty.call(baseItems, itemId);
         var localHas = Object.prototype.hasOwnProperty.call(localItems, itemId);

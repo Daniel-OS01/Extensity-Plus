@@ -19,6 +19,12 @@
     return storage.uniqueArray(ids || []);
   }
 
+  function assertIdList(rule, field) {
+    if (rule[field] != null && !Array.isArray(rule[field])) {
+      throw new TypeError("URL rule \"" + (rule.id || "unknown") + "\" " + field + " must be a list of extension IDs.");
+    }
+  }
+
   function isSupportedUrl(url) {
     try {
       var parsed = new URL(url);
@@ -113,6 +119,8 @@
   }
 
   function normalizeRule(rule) {
+    assertIdList(rule, "disableIds");
+    assertIdList(rule, "enableIds");
     return {
       active: rule.active !== false,
       disableIds: uniqueIds(rule.disableIds),

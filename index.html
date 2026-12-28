@@ -126,7 +126,7 @@
 
 <script type="text/html" id="item-template">
   <!-- ko if: showDefaultRow -->
-  <li class="extension keyboard-row" tabindex="0" data-sbind="click: rowClick, event:{keydown: rowKeydown}, css:{disabled: disabled(), enabled: status}, attr:{'aria-pressed': status || 'false'}">
+  <li class="extension keyboard-row" tabindex="0" data-sbind="click: rowClick, event:{keydown: rowKeydown}, css:{disabled: disabled(), enabled: status}, attr:{'aria-label': rowAriaLabel}">
     <div class="item-main">
       <img class="extension-icon" alt="" data-sbind="attr:{src:icon}" />
       <div class="labels">
@@ -149,7 +149,7 @@
   </li>
   <!-- /ko -->
   <!-- ko if: showTableRow -->
-  <li class="extension keyboard-row table-row" tabindex="0" data-sbind="event:{keydown: tableRowKeydown}, css:{disabled: disabled(), enabled: status, expanded: rowExpanded}, attr:{'aria-pressed': status || 'false'}">
+  <li class="extension keyboard-row table-row" tabindex="0" data-sbind="event:{keydown: tableRowKeydown}, css:{disabled: disabled(), enabled: status, expanded: rowExpanded}, attr:{'aria-label': rowAriaLabel}">
     <div class="table-row-main">
       <img class="extension-icon" alt="" data-sbind="attr:{src:icon}" />
       <div class="table-row-labels">
@@ -196,7 +196,7 @@
   </li>
   <!-- /ko -->
   <!-- ko if: showCompactRow -->
-  <li class="extension keyboard-row compact-row" tabindex="0" data-sbind="event:{keydown: compactRowKeydown}, css:{disabled: disabled(), enabled: status, expanded: rowExpanded}">
+  <li class="extension keyboard-row compact-row" tabindex="0" data-sbind="event:{keydown: compactRowKeydown}, css:{disabled: disabled(), enabled: status, expanded: rowExpanded}, attr:{'aria-label': rowAriaLabel}">
     <div class="compact-row-main">
       <img class="extension-icon" alt="" data-sbind="attr:{src:icon}" />
       <div class="compact-row-labels">

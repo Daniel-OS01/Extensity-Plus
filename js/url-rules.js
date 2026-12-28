@@ -2,9 +2,26 @@
   var storage = root.ExtensityStorage;
 
   function wildcardToRegExp(pattern) {
-    var escaped = String(pattern)
-      .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
-      .replace(/\*/g, ".*");
+    var str = String(pattern);
+    
+    // Handle the *:// protocol wildcard specially - must do this BEFORE escaping
+    // We want * to match only http or https, not any text
+    // Replace *:// with (?:https?://) to match only valid protocols
+    str = str.replace(/^\*:\/\//, "(?:https?://)");
+
+    // Escape regex special characters
+    // We escape: . + ^ $ { } | \ ] 
+    // Note: ( ) are NOT escaped - they're used for (?:...) non-capturing groups
+    // * is NOT escaped - it's replaced with .* below
+    var escaped = str.replace(/[.+^${}|\]\\]/g, "\\$&");
+    
+    // Now replace remaining * with .* (for path wildcard)
+    escaped = escaped.replace(/\*/g, ".*");
+    
+    // Escape any remaining ? that are NOT part of regex syntax (like https? or (?:...))
+    // Only escape ? that's NOT preceded by ( or s
+    escaped = escaped.replace(/([^s(])\?/g, "\$1\\?");
+    
     return new RegExp("^" + escaped + "$");
   }
 

@@ -1512,25 +1512,111 @@ importScripts(
     return buildState();
   }
 
+  function indexExtensionItems(items) {
+    return (Array.isArray(items) ? items : []).reduce(function(result, item) {
+      result[item.id] = item;
+      return result;
+    }, {});
+  }
+
+  function extensionEnablementChanged(ids, beforeItems, afterItems) {
+    var beforeMap = indexExtensionItems(beforeItems);
+    var afterMap = indexExtensionItems(afterItems);
+    return ids.some(function(extensionId) {
+      var beforeItem = beforeMap[extensionId];
+      var afterItem = afterMap[extensionId];
+      return !!(beforeItem && afterItem && !!beforeItem.enabled !== !!afterItem.enabled);
+    });
+  }
+
+  /**
+   * After a restore retry that changed nothing, drop ids Chrome still refuses so Toggle All can continue.
+   * @param {string[]} restoreIds - The restore list from the failed attempt.
+   * @param {Array} beforeItems - Extension items captured before the retry.
+   * @return {Promise<void>}
+   */
+  async function releaseStuckRestore(restoreIds, beforeItems) {
+    var after = await loadContext();
+    var beforeMap = indexExtensionItems(beforeItems);
+    var afterMap = indexExtensionItems(after.items);
+    var alreadyOn = restoreIds.some(function(extensionId) {
+      var item = beforeMap[extensionId];
+      return !!(item && item.mayDisable && item.enabled);
+    });
+    var stillOff = restoreIds.some(function(extensionId) {
+      var item = afterMap[extensionId];
+      return !!(item && item.mayDisable && !item.enabled);
+    });
+
+    if (extensionEnablementChanged(restoreIds, beforeItems, after.items) || !alreadyOn || !stillOff) {
+      return;
+    }
+
+    await storage.saveLocalState({ bulkToggleRestore: [] });
+  }
+
+  /**
+   * After an undo retry that changed nothing, drop the blocked entry so later undos can continue.
+   * @param {Object} lastEntry - The undo entry that could not finish.
+   * @param {Array} remainingStack - The stack without that entry.
+   * @param {Array} beforeItems - Extension items captured before the retry.
+   * @return {Promise<void>}
+   */
+  async function releaseStuckUndo(lastEntry, remainingStack, beforeItems) {
+    var after = await loadContext();
+    var snapshot = lastEntry.snapshot || {};
+    var ids = Object.keys(snapshot);
+    var afterMap = indexExtensionItems(after.items);
+    var matching = [];
+    var pending = [];
+
+    ids.forEach(function(extensionId) {
+      var item = afterMap[extensionId];
+      if (!item || item.type !== "extension" || !item.mayDisable) {
+        return;
+      }
+      if (!!item.enabled === !!snapshot[extensionId]) {
+        matching.push(extensionId);
+      } else {
+        pending.push(extensionId);
+      }
+    });
+
+    if (extensionEnablementChanged(ids, beforeItems, after.items) || !matching.length || !pending.length) {
+      return;
+    }
+
+    await storage.saveLocalState({ undoStack: remainingStack });
+  }
+
   async function runToggleAll() {
     var current = await loadContext();
     var restoreIds = Array.isArray(current.localState.bulkToggleRestore) ? current.localState.bulkToggleRestore.slice() : [];
 
     if (restoreIds.length > 0) {
-      return applyExtensionChanges(
-        restoreIds.map(function(extensionId) {
-          return { enabled: true, id: extensionId };
-        }),
-        { source: "bulk" },
-        {
-          action: "toggle_all_restore",
-          localPatch: { bulkToggleRestore: [] },
-          partialLocalPatch: function(failedIds) {
-            return { bulkToggleRestore: failedIds };
-          },
-          syncPatch: { activeProfile: null }
+      try {
+        return await applyExtensionChanges(
+          restoreIds.map(function(extensionId) {
+            return { enabled: true, id: extensionId };
+          }),
+          { source: "bulk" },
+          {
+            action: "toggle_all_restore",
+            localPatch: { bulkToggleRestore: [] },
+            // Keep the original list so a later retry can tell restored ids from blocked ones.
+            partialLocalPatch: function() {
+              return { bulkToggleRestore: restoreIds };
+            },
+            syncPatch: { activeProfile: null }
+          }
+        );
+      } catch (error) {
+        if (!error || error.code !== "extension_changes_failed") {
+          throw error;
         }
-      );
+        await releaseStuckRestore(restoreIds, current.items);
+        throw error;
+      }
     }
 
     var alwaysOn = current.profiles.map.__always_on || [];
@@ -1609,6 +1695,7 @@ importScripts(
       return buildState();
     }
 
+    var before = await loadContext();
     var changes = Object.keys(lastEntry.snapshot || {}).map(function(extensionId) {
       return {
         enabled: !!lastEntry.snapshot[extensionId],
@@ -1616,23 +1703,31 @@ importScripts(
       };
     });
 
-    return applyExtensionChanges(
-      changes,
-      { source: "undo" },
-      {
-        action: "undo_last",
-        localPatch: {
-          bulkToggleRestore: [],
-          undoStack: undoStack
-        },
-        // Keep the entry until it is fully restored, so undo can be retried.
-        partialLocalPatch: function() {
-          return {};
-        },
-        pushUndo: false,
-        syncPatch: { activeProfile: null }
+    try {
+      return await applyExtensionChanges(
+        changes,
+        { source: "undo" },
+        {
+          action: "undo_last",
+          localPatch: {
+            bulkToggleRestore: [],
+            undoStack: undoStack
+          },
+          // Keep the entry until it is fully restored, so undo can be retried.
+          partialLocalPatch: function() {
+            return {};
+          },
+          pushUndo: false,
+          syncPatch: { activeProfile: null }
+        }
+      );
+    } catch (error) {
+      if (!error || error.code !== "extension_changes_failed") {
+        throw error;
       }
-    );
+      await releaseStuckUndo(lastEntry, undoStack, before.items);
+      throw error;
+    }
   }
 
   /**

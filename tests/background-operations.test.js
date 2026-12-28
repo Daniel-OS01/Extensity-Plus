@@ -98,6 +98,24 @@ test("the cycle commands step through the profiles both ways and wrap round", as
   assert.deepEqual(await run("cycle-previous-profile"), ["Beta", [E2]]);
 });
 
+test("SAVE_GROUPS rejects a non-text group name and leaves stored groups unchanged", async (t) => {
+  const device = await boot(t);
+  await device.ok({
+    type: "SAVE_GROUPS",
+    groups: { g1: { color: "#123456", extensionIds: [E1], fixed: false, id: "g1", name: "Dev" } }
+  });
+  const before = await device.local("groups");
+
+  const response = await device.send({
+    type: "SAVE_GROUPS",
+    groups: { g1: { color: "#123456", extensionIds: [E1], fixed: false, id: "g1", name: 12 } }
+  });
+
+  assert.equal(response.ok, false);
+  assert.equal(response.error, "Group \"g1\" has an invalid name. Use text or leave the name blank.");
+  assert.deepEqual(await device.local("groups"), before);
+});
+
 test("a full backup imported on a fresh device carries the user data across", async (t) => {
   const source = await boot(t);
   await source.ok({ type: "SAVE_ALIAS", extensionId: E1, alias: "Uno" });

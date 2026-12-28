@@ -4304,6 +4304,18 @@ for (const scope of ["full", "url_rules"]) {
   });
 }
 
+test("full import identifies a non-text group name before any writes", async () => {
+  const writes = [];
+  const envelope = fullBackup({
+    groups: { g1: { color: "#123456", extensionIds: ["ext-1"], fixed: true, id: "g1", name: 12 } }
+  });
+  await assert.rejects(loadImportBackground(writes).importBackup({ envelope }), {
+    name: "TypeError",
+    message: "Group \"g1\" has an invalid name. Use text or leave the name blank."
+  });
+  assert.deepEqual(writes, []);
+});
+
 test("URL rules import survives null incoming and stored entries", async () => {
   const writes = [];
   const background = loadImportBackground(writes, { urlRules: [null, { id: "r0" }] });

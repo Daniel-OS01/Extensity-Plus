@@ -811,6 +811,36 @@ test("an edit made during the upload itself is kept and reaches the other device
   await editDuringSync((method) => method === "PATCH", 2);
 });
 
+test("re-editing the same alias during upload still merges another device's other alias", async () => {
+  const drive = new FakeDrive();
+  const a = await boot("A", drive);
+  const b = await boot("B", drive);
+  await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One", [E2]: "Two" } });
+  assertNoConflicts(await converge([a, b]));
+  await b.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One", [E2]: "Two-B" } });
+  assert.equal((await sync(b)).status, "merged");
+  await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One-A", [E2]: "Two" } });
+  let edits = 0;
+  drive.beforeRequest = async (method) => {
+    if (!edits && method === "PATCH") {
+      edits += 1;
+      await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One-A2", [E2]: "Two" } });
+    }
+    return null;
+  };
+  const result = await sync(a);
+  drive.beforeRequest = null;
+  assert.equal(edits, 1, "the re-edit did not land during the upload");
+  assert.equal(result.status, "merged", describeResult(result));
+  assert.equal(local(a, "aliases")[E1], "One-A2");
+  assert.equal(local(a, "aliases")[E2], "Two-B");
+  assert.equal(local(a, "driveSyncTxn"), null);
+  assertNoConflicts(await converge([a, b]));
+  assert.equal(local(b, "aliases")[E1], "One-A2");
+  assert.equal(local(b, "aliases")[E2], "Two-B");
+  await assertSettled(drive, [a, b]);
+});
+
 const PERIODIC_ALARM = "extensity-drive-auto-sync";
 const STARTUP_ALARM = "extensity-drive-startup-sync";
 const SCHEDULED_SYNC = { driveAutoSyncIntervalMinutes: 60, driveSyncOnStartup: true, driveTimeBasedSync: true };

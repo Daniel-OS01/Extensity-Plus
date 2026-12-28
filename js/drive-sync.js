@@ -1572,6 +1572,30 @@
   }
 
   /**
+   * Builds the per-category baseline map that a later three-way merge should compare against.
+   * Used when a sync already uploaded its merge and then has to retry: the starting local
+   * snapshot, not the pre-sync baseline, is the common ancestor of that upload and any edit
+   * saved while the upload was in flight.
+   * @param {Object|null|undefined} envelope - Envelope whose category data becomes the baseline.
+   * @param {Object} categoryFlags - Flags identifying categories to include.
+   * @return {Object} Baseline category data keyed by category id.
+   */
+  function baselineCategoriesFromEnvelope(envelope, categoryFlags) {
+    var categories = envelope && isObject(envelope.categories) ? envelope.categories : {};
+    var baseline = {};
+    enabledCategoryList(categoryFlags).forEach(function(categoryId) {
+      if (categoryId === "history") {
+        return;
+      }
+      var category = categories[categoryId];
+      if (isObject(category) && category.data !== undefined) {
+        baseline[categoryId] = clone(category.data);
+      }
+    });
+    return baseline;
+  }
+
+  /**
    * Records the applied envelope as the baseline for enabled sync categories.
    *
    * @param {Object} localMeta - Current Drive sync metadata.
@@ -2739,6 +2763,9 @@
 
     var journalOpen = false;
     var localWriteStarted = false;
+    var remoteWriteVerified = false;
+    var resultEnvelope = null;
+    var localEnvelope = null;
 
     /**
      * Stops the run when local data changed after it was read, so that writing the merge
@@ -2766,7 +2793,7 @@
       var driveMeta = normalizeDriveMeta(context.localState.driveSyncMeta);
       var discoveredFile = await findDriveFile(requestDriveApi);
       var selectedFileId = config.selectedFileId || driveMeta.fileId || discoveredFile && discoveredFile.id;
-      var localEnvelope = buildEnvelope(context, categoryFlags, syncOptions.syncWriterId || "");
+      localEnvelope = buildEnvelope(context, categoryFlags, syncOptions.syncWriterId || "");
 
       if (
         discoveredFile
@@ -2847,11 +2874,25 @@
         }
         return buildSyncResult("conflict", { pendingConflict: schemaPending, reason: "schema_regression" });
       }
+      var baselineCategories = driveMeta.baselineCategories;
+      if (
+        config.ownUploadRetry
+        && remoteEnvelope
+        && envelopeFingerprint(remoteEnvelope) === envelopeFingerprint(config.ownUploadRetry.uploadedEnvelope)
+      ) {
+        // The previous attempt already published this device's merge. Treat that attempt's
+        // starting local snapshot as the baseline so a same-item re-edit during the upload
+        // is a local change, not a conflict against the copy this device just wrote.
+        baselineCategories = baselineCategoriesFromEnvelope(
+          config.ownUploadRetry.startingLocalEnvelope,
+          categoryFlags
+        );
+      }
       var threeWay = remoteEnvelope
         ? buildThreeWayEnvelope(
           localEnvelope,
           remoteEnvelope,
-          driveMeta.baselineCategories,
+          baselineCategories,
           categoryFlags,
           resolution,
           syncOptions.syncWriterId || "",
@@ -2875,7 +2916,6 @@
       }
       // resultEnvelope goes to Drive and becomes the baseline; localResultEnvelope is what this
       // device keeps. They differ only for a merge under the additive policy.
-      var resultEnvelope;
       var localResultEnvelope;
       var status;
       var reason = null;
@@ -3029,6 +3069,7 @@
 
       if (remoteDiffers) {
         var writtenFile = await writeRemoteEnvelopeVerified(requestDriveApi, remoteFile, resultEnvelope);
+        remoteWriteVerified = true;
         driveMeta.fileId = writtenFile.id || driveMeta.fileId;
         driveMeta.fileModifiedTime = writtenFile.modifiedTime || null;
         driveMeta.fileSize = writtenFile.size || null;
@@ -3118,7 +3159,19 @@
       if (error && error.code === "auth" && token) {
         await clearDriveAuthToken(token);
       }
-      throw normalizeDriveError(error, "sync_failed");
+      var normalized = normalizeDriveError(error, "sync_failed");
+      if (
+        normalized.code === "drive_concurrent_update"
+        && remoteWriteVerified
+        && resultEnvelope
+        && localEnvelope
+      ) {
+        normalized.ownUploadRetry = {
+          startingLocalEnvelope: localEnvelope,
+          uploadedEnvelope: resultEnvelope
+        };
+      }
+      throw normalized;
     }
   }
 
@@ -3139,9 +3192,10 @@
     var config = options || {};
     activeSyncPromise = (async function() {
       var attempt = 0;
+      var ownUploadRetry = null;
       while (true) {
         try {
-          return await runSyncDrive(config);
+          return await runSyncDrive(Object.assign({}, config, { ownUploadRetry: ownUploadRetry }));
         } catch (error) {
           attempt += 1;
           if (
@@ -3150,6 +3204,7 @@
             && (config.direction || "sync") === "sync"
             && attempt < DRIVE_MAX_CONCURRENCY_RETRIES
           ) {
+            ownUploadRetry = error.ownUploadRetry || null;
             continue;
           }
           throw error;

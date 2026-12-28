@@ -166,6 +166,15 @@ test("popup pill: the accessible name carries the full name and the count", asyn
   assert.equal(page.vm.profiles.items()[1].pillAriaLabel(), "Work, extensions: 2");
 });
 
+test("popup version and category lines take direction from their own text so truncation keeps the start", () => {
+  const html = read("index.html");
+  const subtitles = html.match(/<span class="extension-subtitle"[^>]*>/g) || [];
+  assert.equal(subtitles.length, 2);
+  subtitles.forEach((tag) => {
+    assert.match(tag, /\sdir="auto"/, tag);
+  });
+});
+
 test("popup pill markup is a named toggle button inside a plain list item", () => {
   const html = read("index.html");
   const pill = tagWith(html, "pillKeydown");

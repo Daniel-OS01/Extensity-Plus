@@ -4291,12 +4291,18 @@ test("full backup import drops malformed entries before writing", async () => {
   assert.deepEqual(patch.undoStack, valid.localState.undoStack);
 });
 
-test("full backup import writes nothing when a rule cannot be normalized", async () => {
-  const writes = [];
-  const envelope = fullBackup({ urlRules: [{ name: 5 }] });
-  await assert.rejects(loadImportBackground(writes).importBackup({ envelope }), { name: "TypeError" });
-  assert.deepEqual(writes, []);
-});
+for (const scope of ["full", "url_rules"]) {
+  test(scope + " import identifies a non-text rule name before any writes", async () => {
+    const writes = [];
+    const urlRules = [null, ...fullBackup().urlRules, { name: 5 }];
+    const envelope = scope === "full" ? fullBackup({ urlRules }) : { version: "2.0.0", urlRules };
+    await assert.rejects(loadImportBackground(writes).importBackup({ envelope }), {
+      name: "TypeError",
+      message: "URL rule 3 has an invalid name. Use text or leave the name blank."
+    });
+    assert.deepEqual(writes, []);
+  });
+}
 
 test("URL rules import survives null incoming and stored entries", async () => {
   const writes = [];

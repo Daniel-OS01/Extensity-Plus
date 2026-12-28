@@ -2299,6 +2299,14 @@ importScripts(
       return { state: await buildState(), importScope: importScope };
     }
 
+    // Use the original positions before full imports filter malformed entries.
+    var sourceRules = Array.isArray(payload.envelope.urlRules) ? payload.envelope.urlRules : [];
+    sourceRules.forEach(function(rule, index) {
+      if (rule && rule.name && typeof rule.name !== "string") {
+        throw new TypeError("URL rule " + (index + 1) + " has an invalid name. Use text or leave the name blank.");
+      }
+    });
+
     if (parsed.scope === "url_rules") {
       var importedRules = await mergeImportedUrlRules(parsed.urlRules);
       await touchDriveCategories(["urlRules"]);

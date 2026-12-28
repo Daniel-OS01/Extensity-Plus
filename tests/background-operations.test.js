@@ -148,3 +148,38 @@ test("legacy localStorage booleans stored as strings migrate to real booleans", 
     [["appsFirst", true], ["enabledFirst", true], ["groupApps", false], ["searchBox", false], ["showHeader", false]]
   );
 });
+
+test("SAVE_OPTIONS clears a stale activeProfile while preserving an existing one", async (t) => {
+  const device = await boot(t);
+  await device.ok({ type: "SAVE_PROFILES", profiles: { __always_on: [], Work: [E1] } });
+  await device.ok({ type: "APPLY_PROFILE", profileName: "Work" });
+  assert.equal((await device.state()).options.activeProfile, "Work");
+
+  // Saving an unrelated option keeps a valid activeProfile intact.
+  await device.ok({ type: "SAVE_OPTIONS", options: { showHeader: false } });
+  assert.equal((await device.state()).options.activeProfile, "Work");
+
+  // Simulate a stale activeProfile already in storage (e.g. from another device or older state).
+  for (const staleName of ["DeletedProfile", "constructor"]) {
+    device.chrome.storage.sync._data.activeProfile = staleName;
+    const saved = await device.ok({ type: "SAVE_OPTIONS", options: {} });
+    assert.equal(saved.state.options.activeProfile, null);
+    assert.equal(device.chrome.storage.sync._data.activeProfile, null);
+  }
+});
+
+test("SAVE_PROFILES clears activeProfile when the active profile is deleted", async (t) => {
+  const device = await boot(t);
+  await device.ok({ type: "SAVE_PROFILES", profiles: { __always_on: [], Work: [E1], Home: [E2] } });
+  await device.ok({ type: "APPLY_PROFILE", profileName: "Work" });
+  assert.equal((await device.state()).options.activeProfile, "Work");
+
+  // Removing a different profile keeps Work active.
+  await device.ok({ type: "SAVE_PROFILES", profiles: { __always_on: [], Work: [E1] } });
+  assert.equal((await device.state()).options.activeProfile, "Work");
+
+  // Removing the active profile clears activeProfile to null.
+  await device.ok({ type: "SAVE_PROFILES", profiles: { __always_on: [] } });
+  assert.equal((await device.state()).options.activeProfile, null);
+  assert.equal(device.chrome.storage.sync._data.activeProfile, null);
+});

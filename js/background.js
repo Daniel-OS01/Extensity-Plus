@@ -2080,7 +2080,11 @@ importScripts(
     if (!payload || !payload.profiles || typeof payload.profiles !== "object" || Array.isArray(payload.profiles)) {
       throw new Error("SAVE_PROFILES requires a profiles map.");
     }
-    await storage.saveProfiles(payload.profiles, payload.meta);
+    var savedProfiles = await storage.saveProfiles(payload.profiles, payload.meta);
+    var currentOptions = await storage.loadSyncOptions();
+    if (currentOptions.activeProfile && !Object.prototype.hasOwnProperty.call(savedProfiles.map, currentOptions.activeProfile)) {
+      await storage.saveSyncOptions({ activeProfile: null });
+    }
     await touchDriveCategories(["profiles"]);
     return buildState();
   }
@@ -2095,10 +2099,18 @@ importScripts(
 
   async function saveOptions(payload) {
     var previousOptions = await storage.loadSyncOptions();
-    var nextOptions = await storage.saveSyncOptions(payload.options || {});
+    var profilesState = await storage.loadProfiles();
+    var optionsPatch = Object.assign({}, payload.options || {});
+    var candidateActiveProfile = Object.prototype.hasOwnProperty.call(optionsPatch, "activeProfile")
+      ? optionsPatch.activeProfile
+      : previousOptions.activeProfile;
+    // Clear a stale activeProfile against the authoritative profiles map without making pages echo activeProfile.
+    if (candidateActiveProfile && !Object.prototype.hasOwnProperty.call(profilesState.map, candidateActiveProfile)) {
+      optionsPatch.activeProfile = null;
+    }
+    var nextOptions = await storage.saveSyncOptions(optionsPatch);
     applyRuntimeOptions(nextOptions);
-    if (payload.options && payload.options.syncMode && payload.options.syncMode !== previousOptions.syncMode) {
-      var profilesState = await storage.loadProfiles();
+    if (optionsPatch.syncMode && optionsPatch.syncMode !== previousOptions.syncMode) {
       await storage.saveProfiles(profilesState.map, profilesState.meta);
       await touchDriveCategories(["profiles"]);
     }

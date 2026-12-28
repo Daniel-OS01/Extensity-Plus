@@ -223,6 +223,11 @@ test("Profiles page rows are real, named buttons that mark the current profile",
   assert.match(tagWith(html, "remove-profile"), /'aria-label': removeLabel/);
 });
 
+test("Profiles page extension names keep their own text direction when truncated", () => {
+  const html = read("profiles.html");
+  assert.match(html, /<span class="extension-name" dir="auto" data-sbind="text: short_name"><\/span>/);
+});
+
 test("save results and dashboard messages are status regions", () => {
   for (const file of ["options.html", "profiles.html"]) {
     assert.match(tagWith(read(file), 'id="save-result"'), /role="status" data-sbind="text: message"/, file);

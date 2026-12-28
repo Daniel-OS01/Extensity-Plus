@@ -1229,10 +1229,11 @@ importScripts(
     var localState = results[1];
     var installFirstSeenAt = storage.clone(localState.installFirstSeenAt || {});
     var installMapChanged = false;
+    var now = Date.now();
 
-    results[3].forEach(function(item, index) {
+    results[3].forEach(function(item) {
       if (!installFirstSeenAt[item.id]) {
-        installFirstSeenAt[item.id] = Date.now() + index;
+        installFirstSeenAt[item.id] = now;
         installMapChanged = true;
       }
     });

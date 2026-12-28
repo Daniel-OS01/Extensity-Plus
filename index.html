@@ -130,7 +130,7 @@
     <div class="item-main">
       <img class="extension-icon" alt="" data-sbind="attr:{src:icon}" />
       <div class="labels">
-        <span class="name" data-sbind="text: short_name"></span>
+        <span class="name" dir="auto" data-sbind="text: short_name"></span>
         <span class="extension-subtitle" data-sbind="visible: showVersionCategoryLine, text: versionCategoryLine"></span>
         <div class="badges" data-sbind="visible: groupBadges().length">
           <!-- ko foreach: groupBadges -->
@@ -154,7 +154,7 @@
       <img class="extension-icon" alt="" data-sbind="attr:{src:icon}" />
       <div class="table-row-labels">
         <div class="table-row-title">
-          <span class="name" data-sbind="text: short_name, click: toggleCompactAction, clickBubble: false"></span>
+          <span class="name" dir="auto" data-sbind="text: short_name, click: toggleCompactAction, clickBubble: false"></span>
           <span class="version-chip" data-sbind="visible: showVersionChip, text: version"></span>
           <span class="extension-subtitle" data-sbind="visible: showCategorySubtitle, text: category"></span>
           <i class="fa fa-flask" title="Development" data-sbind="visible: is_development()"></i>
@@ -201,7 +201,7 @@
       <img class="extension-icon" alt="" data-sbind="attr:{src:icon}" />
       <div class="compact-row-labels">
         <div class="compact-row-title">
-          <span class="name" data-sbind="text: short_name, click: toggleCompactAction, clickBubble: false"></span>
+          <span class="name" dir="auto" data-sbind="text: short_name, click: toggleCompactAction, clickBubble: false"></span>
           <span class="version-chip" data-sbind="visible: showVersionChip, text: version"></span>
           <i class="fa fa-flask" title="Development" data-sbind="visible: is_development()"></i>
         </div>
@@ -248,7 +248,7 @@
     <div class="item-main">
       <img class="extension-icon" alt="" data-sbind="attr:{src:icon}" />
       <div class="labels">
-        <span class="name" data-sbind="text: short_name"></span>
+        <span class="name" dir="auto" data-sbind="text: short_name"></span>
       </div>
     </div>
     <div class="item-actions">

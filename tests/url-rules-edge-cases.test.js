@@ -327,17 +327,17 @@ test("matchUrl wildcard: www host matches when www in pattern", () => {
 test("buildHostnamePattern: www prefix is stripped from canonicalHost but pattern needs www variant", () => {
   const root = loadUrlRules();
   const api = root.ExtensityUrlRules;
-  
+
   const info = api.buildHostnamePattern("https://www.example.com:8443/path");
   // www is stripped, port is kept
   assert.equal(info.hostname, "www.example.com");
   assert.equal(info.canonicalHost, "example.com:8443");
   assert.equal(info.pattern, "*://example.com:8443/*");
   assert.equal(info.suggestWww, true);
-  
+
   // The generated pattern does NOT match www URLs
   assert.equal(api.matchUrl("https://www.example.com:8443/test", info.pattern, "wildcard"), false);
-  
+
   // But the www variant pattern DOES match
   const wwwPattern = "*://www." + info.canonicalHost + "/*";
   assert.equal(wwwPattern, "*://www.example.com:8443/*");
@@ -347,13 +347,13 @@ test("buildHostnamePattern: www prefix is stripped from canonicalHost but patter
 test("buildHostnamePattern: non-www 2-label host suggests www with port", () => {
   const root = loadUrlRules();
   const api = root.ExtensityUrlRules;
-  
+
   const info = api.buildHostnamePattern("https://example.com:8443/path");
   assert.equal(info.hostname, "example.com");
   assert.equal(info.canonicalHost, "example.com:8443");
   assert.equal(info.pattern, "*://example.com:8443/*");
   assert.equal(info.suggestWww, true);
-  
+
   // 2-label host without www should also suggest www
   const wwwPattern = "*://www." + info.canonicalHost + "/*";
   assert.equal(wwwPattern, "*://www.example.com:8443/*");
@@ -363,7 +363,7 @@ test("buildHostnamePattern: non-www 2-label host suggests www with port", () => 
 test("buildHostnamePattern: subdomain 3-label host does not suggest www", () => {
   const root = loadUrlRules();
   const api = root.ExtensityUrlRules;
-  
+
   const info = api.buildHostnamePattern("https://sub.example.com:8443/path");
   assert.equal(info.hostname, "sub.example.com");
   assert.equal(info.canonicalHost, "sub.example.com:8443");
@@ -393,19 +393,19 @@ test("matchUrl wildcard: default port 443 treated as no port in URL but explicit
 test("buildHostnamePattern: non-default port is kept, default port is stripped", () => {
   const root = loadUrlRules();
   const api = root.ExtensityUrlRules;
-  
+
   // Non-default port 8443 is kept
   let info = api.buildHostnamePattern("https://example.com:8443/path");
   assert.equal(info.pattern, "*://example.com:8443/*");
-  
+
   // Default port 443 is stripped (URL parser normalizes it)
   info = api.buildHostnamePattern("https://example.com:443/path");
   assert.equal(info.pattern, "*://example.com/*");
-  
+
   // Default port 80 is stripped
   info = api.buildHostnamePattern("http://example.com:80/path");
   assert.equal(info.pattern, "*://example.com/*");
-  
+
   // Explicit port 8080 is kept
   info = api.buildHostnamePattern("http://example.com:8080/path");
   assert.equal(info.pattern, "*://example.com:8080/*");
@@ -425,22 +425,22 @@ test("GitHub #344: Pattern *://example.com/* must NOT match URL with example.com
 test("GitHub #344: Pattern with www variant must work with explicit port", () => {
   const root = loadUrlRules();
   const api = root.ExtensityUrlRules;
-  
+
   // When a user creates a rule for https://example.com:8443 with www suggestion,
   // both patterns should work
   const info = api.buildHostnamePattern("https://example.com:8443/path");
-  
+
   // Pattern for canonical host
   assert.equal(info.pattern, "*://example.com:8443/*");
-  
+
   // www variant
   const wwwPattern = "*://www." + info.canonicalHost + "/*";
   assert.equal(wwwPattern, "*://www.example.com:8443/*");
-  
+
   // Both should match their respective URLs
   assert.equal(api.matchUrl("https://example.com:8443/test", info.pattern, "wildcard"), true);
   assert.equal(api.matchUrl("https://www.example.com:8443/test", wwwPattern, "wildcard"), true);
-  
+
   // But they should NOT match each other's URLs
   assert.equal(api.matchUrl("https://www.example.com:8443/test", info.pattern, "wildcard"), false);
   assert.equal(api.matchUrl("https://example.com:8443/test", wwwPattern, "wildcard"), false);
@@ -449,12 +449,12 @@ test("GitHub #344: Pattern with www variant must work with explicit port", () =>
 test("GitHub #344: Pattern must match exact domain, not embedded text", () => {
   const root = loadUrlRules();
   const api = root.ExtensityUrlRules;
-  
+
   // These URLs should NOT match the pattern *://example.com/*
   assert.equal(api.matchUrl("https://evil.com/?redirect=https://example.com", "*://example.com/*", "wildcard"), false);
   assert.equal(api.matchUrl("https://other.test/?next=https://example.com/path", "*://example.com/*", "wildcard"), false);
   assert.equal(api.matchUrl("https://example.com.evil.com/", "*://example.com/*", "wildcard"), false);
-  
+
   // But these should match
   assert.equal(api.matchUrl("https://example.com/", "*://example.com/*", "wildcard"), true);
   assert.equal(api.matchUrl("https://example.com/path", "*://example.com/*", "wildcard"), true);
@@ -464,26 +464,45 @@ test("GitHub #344: Pattern must match exact domain, not embedded text", () => {
 test("GitHub #344: www variant with port - rule editor generates both patterns", () => {
   const root = loadUrlRules();
   const api = root.ExtensityUrlRules;
-  
+
   // When user creates rule for www.example.com:8443, what pattern is generated?
   const info = api.buildHostnamePattern("https://www.example.com:8443/path");
-  
+
   // www is stripped, canonicalHost is example.com:8443
   assert.equal(info.canonicalHost, "example.com:8443");
   assert.equal(info.suggestWww, true);
-  
+
   // The dashboard will create two rules:
   // 1. *://example.com:8443/*
   // 2. *://www.example.com:8443/*
-  
+
   const canonicalPattern = info.pattern; // *://example.com:8443/*
   const wwwPattern = "*://www." + info.canonicalHost + "/*"; // *://www.example.com:8443/*
-  
+
   // Pattern 1 should match example.com but NOT www.example.com
   assert.equal(api.matchUrl("https://example.com:8443/test", canonicalPattern, "wildcard"), true);
   assert.equal(api.matchUrl("https://www.example.com:8443/test", canonicalPattern, "wildcard"), false);
-  
+
   // Pattern 2 should match www.example.com but NOT example.com
   assert.equal(api.matchUrl("https://www.example.com:8443/test", wwwPattern, "wildcard"), true);
   assert.equal(api.matchUrl("https://example.com:8443/test", wwwPattern, "wildcard"), false);
+});
+
+for (const literal of ["[", "(", ")", "(a)", "foo[bar]", "X_(film)", "(?:x)"]) {
+  test("wildcard treats " + literal + " as literal URL text", () => {
+    const api = loadUrlRules().ExtensityUrlRules;
+    const url = "https://example.com/" + literal;
+    for (const pattern of [url, "*://example.com/" + literal]) {
+      assert.equal(api.matchUrl(url, pattern, "wildcard"), true);
+      assert.equal(api.matchUrl(url.replace(/[()[\]]/g, ""), pattern, "wildcard"), false);
+    }
+  });
+}
+
+test("wildcard escapes a query delimiter after s", () => {
+  const api = loadUrlRules().ExtensityUrlRules;
+  for (const pattern of ["*://example.com/news?id=*", "https://example.com/news?id=*"]) {
+    assert.equal(api.matchUrl("https://example.com/news?id=1", pattern, "wildcard"), true);
+    assert.equal(api.matchUrl("https://example.com/newsid=1", pattern, "wildcard"), false);
+  }
 });

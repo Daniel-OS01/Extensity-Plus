@@ -4312,6 +4312,20 @@ test("URL rules import survives null incoming and stored entries", async () => {
   assert.deepEqual(writes[0].urlRules.map((rule) => rule.id), ["r0", "r1"]);
 });
 
+test("full backup import reuses the map key when a group has no internal id", async () => {
+  const backup = fullBackup({
+    groups: { dev: { color: "#123456", extensionIds: ["ext-1"], fixed: false, name: "Dev" } },
+    groupOrder: ["dev"]
+  });
+  const first = await importAndReadLocalPatch(backup);
+  const second = await importAndReadLocalPatch(backup);
+
+  assert.equal(first.groups.dev.id, "dev");
+  assert.deepEqual(first.groupOrder, ["dev"]);
+  assert.deepEqual(second.groups, first.groups);
+  assert.deepEqual(second.groupOrder, first.groupOrder);
+});
+
 // Loads a page script with the real engine, storage defaults and Knockout. Only the message
 // channel is stubbed, so saves are recorded exactly as the background would receive them.
 async function openPageWithRecordingApi(script, state, hash = "") {

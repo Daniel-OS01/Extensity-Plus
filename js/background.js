@@ -2776,10 +2776,48 @@ importScripts(
     });
 
     if (!desiredEntries.length) {
+      // Get previous rule application to find extensions that need to be disabled
+      var previousApplication = null;
+      if (tabId != null) {
+        var area = ruleTabArea();
+        if (area) {
+          var key = ruleTabKey(tabId);
+          previousApplication = (await chromeCall(area, "get", [key]))[key] || null;
+        }
+      }
+      var releasedEntries = [];
+      if (previousApplication && previousApplication.entriesById) {
+        Object.keys(previousApplication.entriesById).forEach(function(id) {
+          var prevEntry = previousApplication.entriesById[id];
+          if (prevEntry.enabled) {
+            releasedEntries.push({
+              enabled: false,
+              id: id,
+              ruleId: prevEntry.ruleId,
+              ruleName: prevEntry.ruleName,
+              tabId: tabId,
+              url: url
+            });
+          }
+        });
+      }
+
       if (tabId != null) {
         await clearRuleApplication(tabId);
       }
       await recordRuleEvaluation(await storage.loadSyncOptions(), [], "no_match", url, tabId);
+
+      if (releasedEntries.length) {
+        var current = await loadContext();
+        if (closedTabIds[tabId]) {
+          return;
+        }
+        await applyExtensionChanges(
+          releasedEntries,
+          { source: "rule", tabId: tabId, url: url },
+          { action: "url_rule", pushUndo: false, syncPatch: { activeProfile: null } }
+        );
+      }
       return;
     }
 
@@ -2791,10 +2829,45 @@ importScripts(
       result[item.id] = item;
       return result;
     }, {});
+
+    // For same-tab navigation, find extensions that were enabled by this tab
+    // but are no longer in the new desired state - need to disable them
+    var previousApplication = null;
+    if (tabId != null) {
+      var area = ruleTabArea();
+      if (area) {
+        var key = ruleTabKey(tabId);
+        previousApplication = (await chromeCall(area, "get", [key]))[key] || null;
+      }
+    }
+    var releasedEntries = [];
+    if (previousApplication && previousApplication.entriesById) {
+      // Find entries that were enabled by this tab but are no longer desired
+      Object.keys(previousApplication.entriesById).forEach(function(id) {
+        var prevEntry = previousApplication.entriesById[id];
+        if (prevEntry.enabled && (!desired[id] || !desired[id].enabled)) {
+          releasedEntries.push({
+            enabled: false,
+            id: id,
+            ruleId: prevEntry.ruleId,
+            ruleName: prevEntry.ruleName,
+            tabId: tabId,
+            url: url
+          });
+        }
+      });
+    }
+
     var actualChanges = desiredEntries.filter(function(entry) {
       var item = itemMap[entry.id];
       return item && item.type === "extension" && item.mayDisable && (!!item.enabled !== !!entry.enabled);
     });
+
+    // Combine released entries with new desired entries for full state update
+    var allEntries = desiredEntries.slice();
+    if (releasedEntries.length) {
+      allEntries = allEntries.concat(releasedEntries);
+    }
 
     if (tabId != null) {
       await saveRuleApplication(tabId, buildRuleApplication(desiredEntries, url, tabId));
@@ -2802,12 +2875,11 @@ importScripts(
     await recordRuleEvaluation(current.options, desiredEntries, actualChanges.length ? "changed" : "no_op", url, tabId);
 
     await applyExtensionChanges(
-      desiredEntries,
+      allEntries,
       { source: "rule", tabId: tabId, url: url },
       {
         action: "url_rule",
         pushUndo: false,
-        // A satisfied rule runs on every page load, so it must not touch the profile or sync quota.
         syncPatch: actualChanges.length ? { activeProfile: null } : null
       }
     );

@@ -75,14 +75,25 @@ function createBrowser(syncOptions) {
       management: {
         getAll(callback) {
           browser.getAllCalls += 1;
-          const reply = () => callback([{ ...browser.extension }]);
+          const extensions = [{ ...browser.extension }];
+          // Include other-ext if it exists in browser.local
+          if (browser.local.otherExt) {
+            extensions.push({ ...browser.local.otherExt });
+          }
+          const reply = () => callback(extensions);
           if (managementGate) { managementGate.then(reply); } else { setImmediate(reply); }
         },
         onDisabled: event("disabled"),
         onEnabled: event("enabled"),
         setEnabled(id, enabled, callback) {
-          browser.extension.enabled = enabled;
-          if (!enabled) browser.disableCalls += 1;
+          if (id === EXTENSION_ID) {
+            browser.extension.enabled = enabled;
+            if (!enabled) browser.disableCalls += 1;
+          } else if (id === "other-ext") {
+            if (browser.local.otherExt) {
+              browser.local.otherExt.enabled = enabled;
+            }
+          }
           listeners[enabled ? "enabled" : "disabled"]();
           callback();
         }
@@ -274,4 +285,55 @@ test("verbose history still records an evaluation that matches no rule", async (
   await browser.startWorker().open(1, "https://other.example/");
   const records = browser.local.eventHistory.filter((entry) => entry.action === "url_rule_evaluation");
   assert.deepEqual(records.map((entry) => entry.result), ["no_match"]);
+});
+
+test("same-tab navigation to a non-matching URL disables the rule's extension", async () => {
+  const browser = createBrowser({ urlRuleDisableOnClose: false });
+  const worker = browser.startWorker();
+  await worker.open(1, SITE);
+  assert.equal(browser.extension.enabled, true);
+
+  // Navigate to a URL that doesn't match the rule
+  await worker.open(1, "https://other.example/");
+  
+  // Debug: check what's in session
+  const sessionKeys = Object.keys(browser.session);
+  console.log("Session keys:", sessionKeys);
+  if (sessionKeys.length) {
+    console.log("Session content:", JSON.stringify(browser.session[sessionKeys[0]], null, 2));
+  }
+  
+  assert.equal(browser.extension.enabled, false);
+});
+
+test("same-tab navigation to a different matching rule updates the extension", async () => {
+  const browser = createBrowser({ urlRuleDisableOnClose: false });
+  browser.local.urlRules = [{
+    active: true, disableIds: [], enableIds: [EXTENSION_ID], id: "rule-1",
+    matchMethod: "wildcard", name: "Work", urlPattern: "*://work.example/*"
+  }, {
+    active: true, disableIds: [], enableIds: ["other-ext"], id: "rule-2",
+    matchMethod: "wildcard", name: "Other", urlPattern: "*://other.example/*"
+  }];
+  const otherExt = { enabled: false, icons: [], id: "other-ext", mayDisable: true, name: "Other", type: "extension" };
+  browser.local.otherExt = otherExt;
+  const worker = browser.startWorker();
+  await worker.open(1, SITE);
+  assert.equal(browser.extension.enabled, true);
+  assert.equal(otherExt.enabled, false);
+
+  // Navigate to URL matching the other rule
+  await worker.open(1, "https://other.example/");
+  assert.equal(browser.extension.enabled, false);
+  assert.equal(otherExt.enabled, true);
+});
+
+test("same-tab navigation with no matching rule clears the tab's rule application", async () => {
+  const browser = createBrowser({ urlRuleDisableOnClose: false });
+  const worker = browser.startWorker();
+  await worker.open(1, SITE);
+  assert.ok(browser.session["ruleTab:1"]);
+
+  await worker.open(1, "https://other.example/");
+  assert.deepEqual(browser.session, {});
 });

@@ -2572,3 +2572,93 @@ test("applyCategoryToPatches rejects an unknown category instead of silently ign
     /Unknown Drive sync category/
   );
 });
+
+test("a cut-off JSON response is retried and never shows the parser's message", async () => {
+  let calls = 0;
+  let broken = 1;
+  const root = loadDriveSync({
+    fetch: async function() {
+      calls += 1;
+      const response = jsonResponse(200, { id: "file-1" });
+      if (calls <= broken) {
+        response.json = async function() { return JSON.parse('{"id":"fi'); };
+      }
+      return response;
+    }
+  });
+  const request = () => root.ExtensityDriveSync.retryDriveApiRequest("token", "/drive/v3/files/file-1", {
+    sleep: async function() {}
+  });
+
+  assert.deepEqual(plain(await request()), { id: "file-1" });
+  assert.equal(calls, 2);
+
+  calls = 0;
+  broken = Infinity;
+  await assert.rejects(request(), (error) => {
+    const shown = root.ExtensityDriveSync.normalizeDriveError(error);
+    assert.equal(shown.code, "incomplete_response");
+    assert.equal(shown.message, "Google Drive sent an incomplete response. Try again.");
+    return true;
+  });
+});
+
+function truncatedDownloadSync(brokenDownloads) {
+  const envelope = {
+    version: "1.0.0", exportedAt: 5, writerId: "remote-writer",
+    categories: { aliases: { updatedAt: 500, data: { ext1: "Remote Alias" } } }
+  };
+  const { captured, fetchImpl } = driveSyncFetchHarness(envelope);
+  const seen = { downloads: 0 };
+  const root = loadDriveSync({
+    chrome: { identity: tokenIdentityOverrides() },
+    fetch: async function(url, options) {
+      if (url.indexOf("alt=media") !== -1) {
+        seen.downloads += 1;
+        if (seen.downloads <= brokenDownloads) {
+          return textResponse(200, JSON.stringify(envelope).slice(0, 60));
+        }
+      }
+      return fetchImpl(url, options);
+    }
+  });
+  const meta = { categoryTimestamps: {}, fileId: "file-1", lastMergedAt: {} };
+  const context = {
+    driveSyncMeta: meta,
+    localState: { aliases: {}, driveSyncMeta: meta, eventHistory: [], groupOrder: [], groups: {}, urlRules: [] },
+    options: {
+      driveSyncCategories: {
+        aliases: true, groups: false, history: false, options: false, profiles: false, urlRules: false
+      },
+      syncWriterId: "local-writer"
+    },
+    profiles: { map: { __always_on: [], __base: [], __favorites: [] }, meta: {} }
+  };
+  const run = () => root.ExtensityDriveSync.syncDrive({
+    direction: "pull",
+    interactive: false,
+    loadContext: async function() { return context; },
+    saveDriveMeta: async function() {},
+    savePatches: async function(patches) { captured.patches.push(patches); },
+    saveSyncOptions: async function() {}
+  });
+  return { captured, run, seen };
+}
+
+test("a download cut off once is read again and the sync completes", async () => {
+  const { captured, run } = truncatedDownloadSync(1);
+  await run();
+  assert.equal(captured.patches.length, 1);
+  assert.deepEqual(plain(captured.patches[0].localState.aliases), { ext1: "Remote Alias" });
+});
+
+test("an unreadable Drive file stops after two downloads and changes nothing", async () => {
+  const { captured, run, seen } = truncatedDownloadSync(Infinity);
+  await assert.rejects(run(), (error) => {
+    assert.equal(error.code, "remote_file_unreadable");
+    assert.equal(error.message, "The Drive sync file is incomplete or damaged and could not be read. Try again.");
+    return true;
+  });
+  assert.equal(seen.downloads, 2);
+  assert.deepEqual(captured, { uploads: [], patches: [] });
+});

@@ -2050,13 +2050,23 @@ importScripts(
     };
   }
 
+  function assertAliasText(extensionId, alias) {
+    if (alias && typeof alias !== "string") {
+      throw new TypeError("Alias for \"" + extensionId + "\" has an invalid value. Use text or leave it blank.");
+    }
+  }
+
   async function saveAliases(payload) {
     var localState = await storage.loadLocalState();
     var aliases = storage.clone(localState.aliases || {});
 
     if (payload.aliases) {
+      Object.keys(payload.aliases).forEach(function(extensionId) {
+        assertAliasText(extensionId, payload.aliases[extensionId]);
+      });
       aliases = storage.clone(payload.aliases);
     } else if (payload.extensionId) {
+      assertAliasText(payload.extensionId, payload.alias);
       aliases[payload.extensionId] = (payload.alias || "").trim();
       if (!aliases[payload.extensionId]) {
         delete aliases[payload.extensionId];

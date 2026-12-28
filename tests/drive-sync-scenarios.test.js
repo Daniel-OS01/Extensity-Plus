@@ -976,3 +976,35 @@ test("recovering a transaction interrupted after writing driveSyncMeta keeps rem
   assert.equal(local(b, "aliases")[E1], "FromA");
   await assertSettled(drive, [a, b]);
 });
+
+test("an edit saved during Drive upload survives a restart before the sync finishes", async () => {
+  const drive = new FakeDrive();
+  let a = await boot("A", drive);
+  await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One" } });
+  assert.equal((await sync(a)).status, "pushed");
+  await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One", [E2]: "Two" } });
+
+  let hung = false;
+  drive.beforeRequest = async (method) => {
+    if (!hung && method === "PATCH") {
+      hung = true;
+      await a.ok({ type: "SAVE_ALIAS", aliases: { [E1]: "One", [E2]: "Two", [E3]: "Three" } });
+      await new Promise(() => {});
+    }
+    return null;
+  };
+  a.send({ type: "SYNC_DRIVE" }).catch(() => {});
+  for (let i = 0; i < 80 && !(hung && local(a, "aliases")[E3] === "Three"); i += 1) {
+    await settle(25);
+  }
+  assert.equal(hung, true);
+  assert.equal(local(a, "aliases")[E3], "Three");
+  assert.equal(local(a, "driveSyncTxn").phase, "prepared");
+
+  a.stopTimers();
+  a = await a.restart();
+  await settle(200);
+  assert.equal(local(a, "aliases")[E3], "Three", "recovery dropped the edit saved during upload");
+  assert.equal(local(a, "aliases")[E2], "Two");
+  assert.equal(local(a, "driveSyncTxn"), null);
+});

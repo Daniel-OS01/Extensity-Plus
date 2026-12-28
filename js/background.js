@@ -1742,6 +1742,66 @@ importScripts(
     await storage.saveLocalState({ driveSyncTxn: null });
   }
 
+  function driveRecoveryUserDataFromBackup(envelope) {
+    var source = envelope || {};
+    return {
+      aliases: source.aliases || {},
+      groupOrder: source.groupOrder || [],
+      groups: source.groups || {},
+      profiles: source.profiles || {},
+      urlRules: source.urlRules || []
+    };
+  }
+
+  function driveRecoveryUserDataFromState(state) {
+    var localState = state && state.localState || {};
+    var profiles = state && state.profiles || {};
+    return {
+      aliases: localState.aliases || {},
+      groupOrder: localState.groupOrder || [],
+      groups: localState.groups || {},
+      profiles: profiles.map || {},
+      urlRules: localState.urlRules || []
+    };
+  }
+
+  function driveRecoveryUserDataFromResult(envelope) {
+    var categories = envelope && envelope.categories || {};
+    function categoryData(categoryId, fallback) {
+      return categories[categoryId] && categories[categoryId].data !== undefined
+        ? categories[categoryId].data
+        : fallback;
+    }
+    var groups = categoryData("groups", {});
+    var profiles = categoryData("profiles", {});
+    return {
+      aliases: categoryData("aliases", {}),
+      groupOrder: groups.groupOrder || [],
+      groups: groups.groups || {},
+      profiles: profiles.map || profiles,
+      urlRules: categoryData("urlRules", [])
+    };
+  }
+
+  function canonicalizeDriveRecoveryValue(value) {
+    if (Array.isArray(value)) {
+      return value.map(canonicalizeDriveRecoveryValue);
+    }
+    if (!value || typeof value !== "object") {
+      return value;
+    }
+    var result = {};
+    Object.keys(value).sort().forEach(function(key) {
+      result[key] = canonicalizeDriveRecoveryValue(value[key]);
+    });
+    return result;
+  }
+
+  function sameDriveRecoveryUserData(left, right) {
+    return JSON.stringify(canonicalizeDriveRecoveryValue(left))
+      === JSON.stringify(canonicalizeDriveRecoveryValue(right));
+  }
+
   /**
    * Recovers a pending Drive sync transaction from its local backup.
    * @return {boolean} `true` if the transaction was recovered, `false` if no transaction exists or its backup is unavailable.
@@ -1767,14 +1827,25 @@ importScripts(
       });
       return false;
     }
-    try {
-      await importBackup({ envelope: backup.localBackup });
-    } catch (error) {
-      if (error.code !== "extension_changes_failed") {
-        throw error;
+    var currentState = await buildState();
+    var currentData = driveRecoveryUserDataFromState(currentState);
+    var backupData = driveRecoveryUserDataFromBackup(backup.localBackup);
+    var resultData = transaction.resultEnvelope
+      ? driveRecoveryUserDataFromResult(transaction.resultEnvelope)
+      : null;
+    var mergeAlreadyApplied = !!(resultData && sameDriveRecoveryUserData(currentData, resultData));
+    var laterLocalEdit = !mergeAlreadyApplied && !sameDriveRecoveryUserData(currentData, backupData);
+
+    if (!laterLocalEdit) {
+      try {
+        await importBackup({ envelope: backup.localBackup });
+      } catch (error) {
+        if (error.code !== "extension_changes_failed") {
+          throw error;
+        }
+        // The data is already restored. Leaving the transaction open would import it again on every worker start.
+        logger.error("drive_recovery_extension_changes_failed", { message: error.message });
       }
-      // The data is already restored. Leaving the transaction open would import it again on every worker start.
-      logger.error("drive_recovery_extension_changes_failed", { message: error.message });
     }
     // Restore the pre-sync baseline (or reset for older backups) so rolled-back remote items are not read as local deletions.
     var restoredMeta = Object.prototype.hasOwnProperty.call(backup, "driveSyncMeta") && backup.driveSyncMeta

@@ -2117,6 +2117,11 @@ importScripts(
     if (!payload || !payload.profiles || typeof payload.profiles !== "object" || Array.isArray(payload.profiles)) {
       throw new Error("SAVE_PROFILES requires a profiles map.");
     }
+    Object.keys(payload.profiles).forEach(function(name) {
+      if (!Array.isArray(payload.profiles[name])) {
+        throw new TypeError("Profile \"" + name + "\" membership must be a list of extension IDs.");
+      }
+    });
     var savedProfiles = await storage.saveProfiles(payload.profiles, payload.meta);
     var currentOptions = await storage.loadSyncOptions();
     if (currentOptions.activeProfile && !Object.prototype.hasOwnProperty.call(savedProfiles.map, currentOptions.activeProfile)) {

@@ -2881,6 +2881,13 @@
       var reason = null;
       if (direction === "pull") {
         if (!remoteEnvelope) {
+          // An empty pull ends at preview, so there is no confirm call to clear stale status.
+          if (context.localState.drivePendingConflict && typeof savePendingConflict === "function") {
+            await savePendingConflict(null);
+          }
+          if (config.preview && (syncOptions.lastDriveSyncError || syncOptions.driveAuthStatus !== "authorized")) {
+            await saveSyncOptions({ driveAuthStatus: "authorized", lastDriveSyncError: null });
+          }
           return buildSyncResult("noop", { reason: "no_remote_file" });
         }
         resultEnvelope = remoteEnvelope;

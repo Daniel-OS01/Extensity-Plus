@@ -904,6 +904,9 @@ test("extension toggle icon reflects the current enabled state", () => {
 
   assert.equal(enabledExtension.toggleIconClass(), "fa-toggle-on");
   assert.equal(disabledExtension.toggleIconClass(), "fa-toggle-off");
+  assert.equal(enabledExtension.rowAriaLabel(), "\u2068Enabled\u2069, enabled");
+  enabledExtension.status(false);
+  assert.equal(enabledExtension.rowAriaLabel(), "\u2068Enabled\u2069, disabled");
 });
 
 test("ExtensityApi profile assignment methods emit expected chrome messages", async () => {

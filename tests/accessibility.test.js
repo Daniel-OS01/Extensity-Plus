@@ -230,3 +230,12 @@ test("save results and dashboard messages are status regions", () => {
   assert.match(read("dashboard.html"), /<div role="status"><p class="status" data-sbind="visible: message, text: message"><\/p><\/div>/);
   assert.match(tagWith(read("dashboard.html"), "value: matchMethod"), /aria-label="Match method"/);
 });
+
+test("all popup extension row layouts expose a label with the current state", () => {
+  const html = read("index.html");
+  for (const handler of ["rowKeydown", "tableRowKeydown", "compactRowKeydown"]) {
+    const row = tagWith(html, "keydown: " + handler);
+    assert.match(row, /'aria-label': rowAriaLabel/);
+    assert.doesNotMatch(row, /aria-pressed/);
+  }
+});

@@ -1710,6 +1710,7 @@ importScripts(
     var record = {
       at: snapshot && snapshot.at || Date.now(),
       direction: snapshot && snapshot.direction || "sync",
+      driveSyncMeta: storage.clone(localState.driveSyncMeta || storage.getLocalDefaults().driveSyncMeta),
       id: storage.makeId("drive-backup"),
       localBackup: importExport.buildBackupEnvelope(state),
       remoteEnvelope: snapshot && snapshot.remoteEnvelope || null
@@ -1775,6 +1776,10 @@ importScripts(
       // The data is already restored. Leaving the transaction open would import it again on every worker start.
       logger.error("drive_recovery_extension_changes_failed", { message: error.message });
     }
+    // Restore the pre-sync baseline (or reset for older backups) so rolled-back remote items are not read as local deletions.
+    var restoredMeta = Object.prototype.hasOwnProperty.call(backup, "driveSyncMeta") && backup.driveSyncMeta
+      ? storage.clone(backup.driveSyncMeta)
+      : storage.getLocalDefaults().driveSyncMeta;
     await storage.saveLocalState({
       drivePendingConflict: {
         at: Date.now(),
@@ -1782,6 +1787,7 @@ importScripts(
         reason: "transaction_recovered",
         trigger: "recovery"
       },
+      driveSyncMeta: restoredMeta,
       driveSyncTxn: null
     });
     return true;

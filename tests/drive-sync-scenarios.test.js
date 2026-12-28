@@ -933,3 +933,46 @@ test("an audit write failure leaves a completed Drive push successful", async ()
   storage.saveLocalState = save;
   await assertSettled(drive, [device]);
 });
+
+test("recovering a transaction interrupted after writing driveSyncMeta keeps remote aliases in mirror mode", async () => {
+  const drive = new FakeDrive();
+  const a = await boot("A", drive, { driveSyncDeletionPolicy: "mirror" });
+  let b = await boot("B", drive, { driveSyncDeletionPolicy: "mirror" });
+  assertNoConflicts(await converge([a, b]));
+
+  // Device A adds a new alias and syncs it to Drive.
+  await a.ok({ alias: "FromA", extensionId: E1, type: "SAVE_ALIAS" });
+  assert.equal((await sync(a)).status, "merged");
+
+  // Device B merges and writes driveSyncMeta, then crashes before clearing driveSyncTxn.
+  const storage = b.self.ExtensityStorage;
+  const save = storage.saveLocalState;
+  let sawMeta = false;
+  storage.saveLocalState = async patch => {
+    if (patch && patch.driveSyncMeta) {
+      sawMeta = true;
+    }
+    if (sawMeta && patch && patch.driveSyncTxn === null) {
+      throw new Error("Simulated shutdown before clearing driveSyncTxn");
+    }
+    return save(patch);
+  };
+  const interrupted = await sync(b);
+  assert.equal(interrupted.status, "error");
+  assert.ok(local(b, "driveSyncTxn"), "expected pending transaction to remain open");
+  assert.equal(local(b, "driveSyncMeta").baselineCategories.aliases[E1], "FromA");
+
+  // Restart Device B: recoverDriveTransaction rolls back local data and must also restore/reset driveSyncMeta.
+  b = await b.restart();
+  assert.equal(local(b, "driveSyncTxn"), null);
+  assert.equal(local(b, "drivePendingConflict").reason, "transaction_recovered");
+  assert.equal(local(b, "aliases")[E1], undefined);
+  assert.equal((local(b, "driveSyncMeta").baselineCategories.aliases || {})[E1], undefined);
+
+  // Dismissing the recovery notice and syncing again in mirror mode must NOT delete FromA on either device.
+  assert.equal((await b.uiResolve("cancel")).result.status, "cancelled");
+  assertNoConflicts(await converge([a, b]));
+  assert.equal(local(a, "aliases")[E1], "FromA");
+  assert.equal(local(b, "aliases")[E1], "FromA");
+  await assertSettled(drive, [a, b]);
+});

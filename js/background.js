@@ -448,6 +448,9 @@ importScripts(
   }
 
   function normalizeGroup(group) {
+    if (group.extensionIds != null && !Array.isArray(group.extensionIds)) {
+      throw new TypeError("Group \"" + (group.id || "unknown") + "\" membership must be a list of extension IDs.");
+    }
     return {
       color: group.color || "#516C97",
       extensionIds: storage.uniqueArray(group.extensionIds || []),

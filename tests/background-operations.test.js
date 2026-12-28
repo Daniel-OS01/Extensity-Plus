@@ -183,3 +183,34 @@ test("SAVE_PROFILES clears activeProfile when the active profile is deleted", as
   assert.equal((await device.state()).options.activeProfile, null);
   assert.equal(device.chrome.storage.sync._data.activeProfile, null);
 });
+
+test("SAVE_GROUPS rejects a non-list membership and leaves groups unchanged", async (t) => {
+  const device = await boot(t);
+  await device.ok({
+    type: "SAVE_GROUPS",
+    groups: { g1: { id: "g1", name: "One", extensionIds: [E1] } }
+  });
+  const before = await device.local("groups");
+  const response = await device.send({
+    type: "SAVE_GROUPS",
+    groups: { g1: { id: "g1", name: "One", extensionIds: E1 } }
+  });
+  assert.equal(response.ok, false);
+  assert.equal(response.error, "Group \"g1\" membership must be a list of extension IDs.");
+  assert.deepEqual(await device.local("groups"), before);
+});
+
+test("a full import rejects a non-list group membership and leaves groups unchanged", async (t) => {
+  const device = await boot(t);
+  await device.ok({
+    type: "SAVE_GROUPS",
+    groups: { g1: { id: "g1", name: "One", extensionIds: [E1] } }
+  });
+  const before = await device.local("groups");
+  const { envelope } = await device.ok({ type: "EXPORT_BACKUP" });
+  envelope.groups.g1.extensionIds = E1;
+  const response = await device.send({ type: "IMPORT_BACKUP", envelope });
+  assert.equal(response.ok, false);
+  assert.equal(response.error, "Group \"g1\" membership must be a list of extension IDs.");
+  assert.deepEqual(await device.local("groups"), before);
+});

@@ -1817,7 +1817,10 @@ importScripts(
   function driveSyncCallbacks() {
     return {
       appendAudit: function(payload) {
-        return enqueueOperation(function() { return appendDriveAudit(payload); });
+        // History is diagnostic. Its failure must not change the sync outcome.
+        return enqueueOperation(function() { return appendDriveAudit(payload); }).catch(function(error) {
+          logger.warn("drive_audit_write_failed", { status: payload.status, errorName: error && error.name });
+        });
       },
       clearTransaction: clearDriveTransaction,
       runExclusive: enqueueOperation,

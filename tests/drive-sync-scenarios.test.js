@@ -890,3 +890,25 @@ test("a local save that fails after the merge started writing keeps the recovery
   assert.match(failed.error, /storage refused the aliases/);
   assert.ok(local(b, "driveSyncTxn"), "the recovery journal was discarded after a partial local write");
 });
+
+test("an audit write failure leaves a completed Drive push successful", async () => {
+  const drive = new FakeDrive();
+  const device = await boot("A", drive, { activityLogEnabled: true });
+  const storage = device.self.ExtensityStorage;
+  const save = storage.saveLocalState;
+  const warnings = [];
+  device.self.ExtensityLogger.warn = event => warnings.push(event);
+  storage.saveLocalState = async patch => {
+    if (patch.eventHistory && patch.eventHistory.some(entry => entry.action === "drive_sync")) {
+      throw new Error("Synthetic history write failure");
+    }
+    return save(patch);
+  };
+
+  const result = await sync(device);
+  assert.equal(result.status, "pushed", result.error);
+  assert.equal((await device.state()).options.lastDriveSyncError, null);
+  assert.ok(warnings.includes("drive_audit_write_failed"));
+  storage.saveLocalState = save;
+  await assertSettled(drive, [device]);
+});

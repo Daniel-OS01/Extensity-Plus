@@ -218,12 +218,13 @@ importScripts(
   }
 
   /**
-   * Removes a closed tab's rule application and returns it.
-   * @param {number} tabId - The closed tab.
+   * Replaces or removes a tab's rule application and returns the previous one.
+   * @param {number} tabId - The tab leaving a site.
+   * @param {Object} [next] - Rules for the next page, if any.
    * @return {Promise<Object>} `application` (null when no rule applied) and `releasedIds`, the
    *   extensions it enabled that no other open tab enabled too.
    */
-  async function takeRuleApplication(tabId) {
+  async function takeRuleApplication(tabId, next) {
     var area = ruleTabArea();
     if (!area) {
       return { application: null, releasedIds: [] };
@@ -233,7 +234,7 @@ importScripts(
     // the removals of the earlier closes, so exactly the last tab releases a shared extension.
     var results = await Promise.all([
       chromeCall(area, "get", [null]),
-      chromeCall(area, "remove", [key])
+      next ? saveRuleApplication(tabId, next) : clearRuleApplication(tabId)
     ]);
     var application = results[0][key] || null;
     var others = Object.assign({}, results[0]);
@@ -242,7 +243,7 @@ importScripts(
     return {
       application: application,
       releasedIds: application ? application.enabledIds.filter(function(id) {
-        return neededIds.indexOf(id) === -1;
+        return neededIds.indexOf(id) === -1 && !(next && next.entriesById[id]);
       }) : []
     };
   }
@@ -2777,48 +2778,10 @@ importScripts(
     });
 
     if (!desiredEntries.length) {
-      // Get previous rule application to find extensions that need to be disabled
-      var previousApplication = null;
       if (tabId != null) {
-        var area = ruleTabArea();
-        if (area) {
-          var key = ruleTabKey(tabId);
-          previousApplication = (await chromeCall(area, "get", [key]))[key] || null;
-        }
-      }
-      var releasedEntries = [];
-      if (previousApplication && previousApplication.entriesById) {
-        Object.keys(previousApplication.entriesById).forEach(function(id) {
-          var prevEntry = previousApplication.entriesById[id];
-          if (prevEntry.enabled) {
-            releasedEntries.push({
-              enabled: false,
-              id: id,
-              ruleId: prevEntry.ruleId,
-              ruleName: prevEntry.ruleName,
-              tabId: tabId,
-              url: url
-            });
-          }
-        });
-      }
-
-      if (tabId != null) {
-        await clearRuleApplication(tabId);
+        await releaseRuleApplication(tabId);
       }
       await recordRuleEvaluation(await storage.loadSyncOptions(), [], "no_match", url, tabId);
-
-      if (releasedEntries.length) {
-        var current = await loadContext();
-        if (closedTabIds[tabId]) {
-          return;
-        }
-        await applyExtensionChanges(
-          releasedEntries,
-          { source: "rule", tabId: tabId, url: url },
-          { action: "url_rule", pushUndo: false, syncPatch: { activeProfile: null } }
-        );
-      }
       return;
     }
 
@@ -2830,57 +2793,23 @@ importScripts(
       result[item.id] = item;
       return result;
     }, {});
-
-    // For same-tab navigation, find extensions that were enabled by this tab
-    // but are no longer in the new desired state - need to disable them
-    var previousApplication = null;
-    if (tabId != null) {
-      var area = ruleTabArea();
-      if (area) {
-        var key = ruleTabKey(tabId);
-        previousApplication = (await chromeCall(area, "get", [key]))[key] || null;
-      }
-    }
-    var releasedEntries = [];
-    if (previousApplication && previousApplication.entriesById) {
-      // Find entries that were enabled by this tab but are no longer desired
-      Object.keys(previousApplication.entriesById).forEach(function(id) {
-        var prevEntry = previousApplication.entriesById[id];
-        if (prevEntry.enabled && (!desired[id] || !desired[id].enabled)) {
-          releasedEntries.push({
-            enabled: false,
-            id: id,
-            ruleId: prevEntry.ruleId,
-            ruleName: prevEntry.ruleName,
-            tabId: tabId,
-            url: url
-          });
-        }
-      });
-    }
-
     var actualChanges = desiredEntries.filter(function(entry) {
       var item = itemMap[entry.id];
       return item && item.type === "extension" && item.mayDisable && (!!item.enabled !== !!entry.enabled);
     });
 
-    // Combine released entries with new desired entries for full state update
-    var allEntries = desiredEntries.slice();
-    if (releasedEntries.length) {
-      allEntries = allEntries.concat(releasedEntries);
-    }
-
     if (tabId != null) {
-      await saveRuleApplication(tabId, buildRuleApplication(desiredEntries, url, tabId));
+      await releaseRuleApplication(tabId, buildRuleApplication(desiredEntries, url, tabId));
     }
     await recordRuleEvaluation(current.options, desiredEntries, actualChanges.length ? "changed" : "no_op", url, tabId);
 
     await applyExtensionChanges(
-      allEntries,
+      desiredEntries,
       { source: "rule", tabId: tabId, url: url },
       {
         action: "url_rule",
         pushUndo: false,
+        // A satisfied rule runs on every page load, so it must not touch the profile or sync quota.
         syncPatch: actualChanges.length ? { activeProfile: null } : null
       }
     );
@@ -2897,7 +2826,7 @@ importScripts(
       return;
     }
     if (!urlRules.isSupportedUrl(url)) {
-      enqueueOperation(function() { return clearRuleApplication(tabId); }).catch(function(error) {
+      enqueueOperation(function() { return releaseRuleApplication(tabId); }).catch(function(error) {
         logger.error("url_rule_clear_failed", { message: error && error.message });
       });
       return;
@@ -3241,86 +3170,90 @@ importScripts(
     });
   });
 
-  addChromeListener(chrome.tabs && chrome.tabs.onRemoved, function(tabId) {
-    retireTabId(tabId);
-    enqueueOperation(async function() {
-      var taken = await takeRuleApplication(tabId);
-      var application = taken.application;
-      if (!taken.releasedIds.length) {
-        return;
-      }
+  async function releaseRuleApplication(tabId, next) {
+    var taken = await takeRuleApplication(tabId, next);
+    var application = taken.application;
+    if (!taken.releasedIds.length) {
+      return;
+    }
 
-      var ctx = await loadContext();
-      var options = ctx.options || {};
-      var disableOnClose = !!options.urlRuleDisableOnClose;
-      var minutes = Number(options.urlRuleTimeoutMinutes || 0);
-      var entries = taken.releasedIds.map(function(id) {
-        var ruleEntry = application.entriesById[id] || {};
+    var ctx = await loadContext();
+    var options = ctx.options || {};
+    var disableOnClose = !!options.urlRuleDisableOnClose;
+    var minutes = Number(options.urlRuleTimeoutMinutes || 0);
+    var entries = taken.releasedIds.map(function(id) {
+      var ruleEntry = application.entriesById[id] || {};
+      return {
+        enabled: true,
+        id: id,
+        ruleId: ruleEntry.ruleId || null,
+        ruleName: ruleEntry.ruleName || null,
+        tabId: tabId,
+        url: ruleEntry.url || application.url || ""
+      };
+    });
+    if (disableOnClose) {
+      var disableChanges = entries.map(function(entry) {
         return {
-          enabled: true,
-          id: id,
-          ruleId: ruleEntry.ruleId || null,
-          ruleName: ruleEntry.ruleName || null,
-          tabId: tabId,
-          url: ruleEntry.url || application.url || ""
+          enabled: false,
+          id: entry.id,
+          ruleId: entry.ruleId,
+          ruleName: entry.ruleName,
+          tabId: entry.tabId,
+          url: entry.url
         };
       });
-      if (disableOnClose) {
-        var disableChanges = entries.map(function(entry) {
-          return {
-            enabled: false,
-            id: entry.id,
-            ruleId: entry.ruleId,
-            ruleName: entry.ruleName,
-            tabId: entry.tabId,
-            url: entry.url
-          };
-        });
-        var closeDebugRecord = createDebugHistoryRecord(ctx, {
-          action: "url_rule_close_disable",
-          debug: {
-            entries: disableChanges
-          },
-          event: "close",
-          label: "URL rule close disable",
-          result: "closing_tab",
-          tabId: tabId,
-          triggeredBy: "rule",
-          url: application.url || ""
-        });
-        await applyExtensionChanges(disableChanges, { source: "rule" }, {
-          action: "url_rule_close",
-          historyRecords: closeDebugRecord ? [closeDebugRecord] : [],
-          pushUndo: false
-        }).catch(function(err) {
-          logger.error("rule_close_disable_failed", { message: err && err.message });
-        });
-        return;
-      }
-      if (minutes <= 0) {
-        return;
-      }
-      var timeoutDebugRecord = createDebugHistoryRecord(ctx, {
-        action: "url_rule_timeout_scheduled",
+      var closeDebugRecord = createDebugHistoryRecord(ctx, {
+        action: "url_rule_close_disable",
         debug: {
-          delayMinutes: minutes,
-          entries: entries
+          entries: disableChanges
         },
-        event: "timeout",
-        label: "URL rule timeout scheduled",
-        result: "scheduled",
+        event: closedTabIds[tabId] ? "close" : "navigation",
+        label: "URL rule close disable",
+        result: closedTabIds[tabId] ? "closing_tab" : "leaving_site",
         tabId: tabId,
         triggeredBy: "rule",
         url: application.url || ""
       });
-      if (timeoutDebugRecord) {
-        await appendDebugHistoryRecords([timeoutDebugRecord]).catch(function(err) {
-          logger.warn("rule_timeout_debug_history_failed", { message: err && err.message });
-        });
-      }
-      await scheduleUrlRuleTimeoutDisable(entries, minutes, tabId).catch(function(err) {
-        logger.error("rule_timeout_schedule_failed", { message: err && err.message });
+      await applyExtensionChanges(disableChanges, { source: "rule" }, {
+        action: "url_rule_close",
+        historyRecords: closeDebugRecord ? [closeDebugRecord] : [],
+        pushUndo: false
+      }).catch(function(err) {
+        logger.error("rule_close_disable_failed", { message: err && err.message });
       });
+      return;
+    }
+    if (minutes <= 0) {
+      return;
+    }
+    var timeoutDebugRecord = createDebugHistoryRecord(ctx, {
+      action: "url_rule_timeout_scheduled",
+      debug: {
+        delayMinutes: minutes,
+        entries: entries
+      },
+      event: "timeout",
+      label: "URL rule timeout scheduled",
+      result: "scheduled",
+      tabId: tabId,
+      triggeredBy: "rule",
+      url: application.url || ""
+    });
+    if (timeoutDebugRecord) {
+      await appendDebugHistoryRecords([timeoutDebugRecord]).catch(function(err) {
+        logger.warn("rule_timeout_debug_history_failed", { message: err && err.message });
+      });
+    }
+    await scheduleUrlRuleTimeoutDisable(entries, minutes, tabId).catch(function(err) {
+      logger.error("rule_timeout_schedule_failed", { message: err && err.message });
+    });
+  }
+
+  addChromeListener(chrome.tabs && chrome.tabs.onRemoved, function(tabId) {
+    retireTabId(tabId);
+    enqueueOperation(function() {
+      return releaseRuleApplication(tabId);
     }).catch(function(err) {
       logger.error("rule_timeout_context_failed", { message: err && err.message });
     });

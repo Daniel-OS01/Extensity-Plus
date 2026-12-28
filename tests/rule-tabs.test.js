@@ -265,6 +265,7 @@ test("leaving the rule's site drops the tab's rule application", async () => {
   await worker.open(1, "https://other.example/");
   await worker.open(2, "chrome://settings/");
   assert.deepEqual(browser.session, {});
+  assert.equal(browser.extension.enabled, false);
 });
 
 test("a navigation that matches no rule does not load the extensions", async () => {
@@ -288,26 +289,18 @@ test("verbose history still records an evaluation that matches no rule", async (
 });
 
 test("same-tab navigation to a non-matching URL disables the rule's extension", async () => {
-  const browser = createBrowser({ urlRuleDisableOnClose: false });
+  const browser = createBrowser({ urlRuleDisableOnClose: true });
   const worker = browser.startWorker();
   await worker.open(1, SITE);
   assert.equal(browser.extension.enabled, true);
 
   // Navigate to a URL that doesn't match the rule
   await worker.open(1, "https://other.example/");
-  
-  // Debug: check what's in session
-  const sessionKeys = Object.keys(browser.session);
-  console.log("Session keys:", sessionKeys);
-  if (sessionKeys.length) {
-    console.log("Session content:", JSON.stringify(browser.session[sessionKeys[0]], null, 2));
-  }
-  
   assert.equal(browser.extension.enabled, false);
 });
 
 test("same-tab navigation to a different matching rule updates the extension", async () => {
-  const browser = createBrowser({ urlRuleDisableOnClose: false });
+  const browser = createBrowser({ urlRuleDisableOnClose: true });
   browser.local.urlRules = [{
     active: true, disableIds: [], enableIds: [EXTENSION_ID], id: "rule-1",
     matchMethod: "wildcard", name: "Work", urlPattern: "*://work.example/*"
@@ -336,4 +329,31 @@ test("same-tab navigation with no matching rule clears the tab's rule applicatio
 
   await worker.open(1, "https://other.example/");
   assert.deepEqual(browser.session, {});
+  assert.equal(browser.extension.enabled, true);
+  assert.deepEqual(browser.alarms, []);
+});
+
+test("navigation releases a shared extension only after the last matching tab leaves", async () => {
+  const browser = createBrowser({ urlRuleDisableOnClose: true });
+  const worker = browser.startWorker();
+  await worker.open(1, SITE);
+  await worker.open(2, SITE);
+  await worker.open(1, "https://other.example/");
+  assert.equal(browser.extension.enabled, true);
+  await worker.open(2, "https://other.example/");
+  assert.equal(browser.extension.enabled, false);
+  assert.equal(browser.disableCalls, 1);
+});
+
+test("navigation honors the timeout and keeps extensions required by the next page", async () => {
+  const browser = createBrowser({ urlRuleTimeoutMinutes: 5 });
+  const worker = browser.startWorker();
+  await worker.open(1, SITE);
+  await worker.open(1, SITE + "next");
+  assert.deepEqual(browser.alarms, []);
+  await worker.open(1, "https://other.example/");
+  assert.equal(browser.extension.enabled, true);
+  assert.equal(browser.alarms.length, 1);
+  await worker.alarm(browser.alarms[0]);
+  assert.equal(browser.extension.enabled, false);
 });

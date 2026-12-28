@@ -98,6 +98,30 @@ test("the cycle commands step through the profiles both ways and wrap round", as
   assert.deepEqual(await run("cycle-previous-profile"), ["Beta", [E2]]);
 });
 
+test("SAVE_ALIAS rejects a non-text alias and leaves stored aliases unchanged", async (t) => {
+  const device = await boot(t);
+  await device.ok({ type: "SAVE_ALIAS", extensionId: E1, alias: "Uno" });
+  const before = await device.local("aliases");
+
+  const response = await device.send({ type: "SAVE_ALIAS", extensionId: E1, alias: 5 });
+
+  assert.equal(response.ok, false);
+  assert.equal(response.error, "Alias for \"" + E1 + "\" has an invalid value. Use text or leave it blank.");
+  assert.deepEqual(await device.local("aliases"), before);
+});
+
+test("SAVE_ALIAS rejects a non-text alias map and leaves stored aliases unchanged", async (t) => {
+  const device = await boot(t);
+  await device.ok({ type: "SAVE_ALIAS", extensionId: E1, alias: "Uno" });
+  const before = await device.local("aliases");
+
+  const response = await device.send({ type: "SAVE_ALIAS", aliases: { [E1]: 5 } });
+
+  assert.equal(response.ok, false);
+  assert.equal(response.error, "Alias for \"" + E1 + "\" has an invalid value. Use text or leave it blank.");
+  assert.deepEqual(await device.local("aliases"), before);
+});
+
 test("a full backup imported on a fresh device carries the user data across", async (t) => {
   const source = await boot(t);
   await source.ok({ type: "SAVE_ALIAS", extensionId: E1, alias: "Uno" });

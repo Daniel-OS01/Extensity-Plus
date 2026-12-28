@@ -98,6 +98,42 @@ test("the cycle commands step through the profiles both ways and wrap round", as
   assert.deepEqual(await run("cycle-previous-profile"), ["Beta", [E2]]);
 });
 
+test("SAVE_URL_RULES rejects a non-text rule name and leaves stored rules unchanged", async (t) => {
+  const device = await boot(t);
+  await device.ok({
+    type: "SAVE_URL_RULES",
+    urlRules: [{ active: true, disableIds: [E2], enableIds: [E1], id: "r1", matchMethod: "wildcard", name: "r1", timeout: 0, urlPattern: "*://r1.example/*" }]
+  });
+  const before = await device.local("urlRules");
+
+  const response = await device.send({
+    type: "SAVE_URL_RULES",
+    urlRules: [{ active: true, disableIds: [], enableIds: [], id: "r1", matchMethod: "wildcard", name: 9, timeout: 0, urlPattern: "*://example.com/*" }]
+  });
+
+  assert.equal(response.ok, false);
+  assert.equal(response.error, "URL rule 1 has an invalid name. Use text or leave the name blank.");
+  assert.deepEqual(await device.local("urlRules"), before);
+});
+
+test("SAVE_URL_RULES rejects a non-text rule pattern and leaves stored rules unchanged", async (t) => {
+  const device = await boot(t);
+  await device.ok({
+    type: "SAVE_URL_RULES",
+    urlRules: [{ active: true, disableIds: [E2], enableIds: [E1], id: "r1", matchMethod: "wildcard", name: "r1", timeout: 0, urlPattern: "*://r1.example/*" }]
+  });
+  const before = await device.local("urlRules");
+
+  const response = await device.send({
+    type: "SAVE_URL_RULES",
+    urlRules: [{ active: true, disableIds: [], enableIds: [], id: "r1", matchMethod: "wildcard", name: "ok", timeout: 0, urlPattern: 9 }]
+  });
+
+  assert.equal(response.ok, false);
+  assert.equal(response.error, "URL rule 1 has an invalid pattern. Use text or leave the pattern blank.");
+  assert.deepEqual(await device.local("urlRules"), before);
+});
+
 test("a full backup imported on a fresh device carries the user data across", async (t) => {
   const source = await boot(t);
   await source.ok({ type: "SAVE_ALIAS", extensionId: E1, alias: "Uno" });

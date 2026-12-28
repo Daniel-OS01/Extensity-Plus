@@ -4304,6 +4304,18 @@ for (const scope of ["full", "url_rules"]) {
   });
 }
 
+test("full import identifies a non-text rule pattern before any writes", async () => {
+  const writes = [];
+  const envelope = fullBackup({
+    urlRules: [{ active: false, disableIds: ["ext-1"], enableIds: [], id: "r1", matchMethod: "regex", name: "Rule", timeout: 5, urlPattern: 9 }]
+  });
+  await assert.rejects(loadImportBackground(writes).importBackup({ envelope }), {
+    name: "TypeError",
+    message: "URL rule 1 has an invalid pattern. Use text or leave the pattern blank."
+  });
+  assert.deepEqual(writes, []);
+});
+
 test("URL rules import survives null incoming and stored entries", async () => {
   const writes = [];
   const background = loadImportBackground(writes, { urlRules: [null, { id: "r0" }] });

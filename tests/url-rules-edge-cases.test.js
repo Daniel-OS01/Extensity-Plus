@@ -201,6 +201,22 @@ test("normalizeRules handles non-array input gracefully", () => {
   assert.deepEqual(normalize(root.ExtensityUrlRules.normalizeRules(undefined)), []);
 });
 
+test("normalizeRules rejects a non-text rule name", () => {
+  const root = loadUrlRules();
+  assert.throws(
+    () => root.ExtensityUrlRules.normalizeRules([{ id: "r1", name: 9, urlPattern: "*://example.com/*" }]),
+    { name: "TypeError", message: "URL rule 1 has an invalid name. Use text or leave the name blank." }
+  );
+});
+
+test("normalizeRules rejects a non-text rule pattern", () => {
+  const root = loadUrlRules();
+  assert.throws(
+    () => root.ExtensityUrlRules.normalizeRules([{ id: "r1", name: "ok", urlPattern: 9 }]),
+    { name: "TypeError", message: "URL rule 1 has an invalid pattern. Use text or leave the pattern blank." }
+  );
+});
+
 // --- buildHostnamePattern ---
 
 test("buildHostnamePattern: apex 2-label host suggests www", () => {

@@ -552,6 +552,10 @@
       return pruneText(self.displayName(), 40);
     });
 
+    self.rowAriaLabel = ko.pureComputed(function() {
+      return isolateText(self.displayName()) + (self.status() ? ", enabled" : ", disabled");
+    });
+
     self.searchText = ko.pureComputed(function() {
       return [
         self.alias(),

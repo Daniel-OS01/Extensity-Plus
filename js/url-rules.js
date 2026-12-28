@@ -2,10 +2,17 @@
   var storage = root.ExtensityStorage;
 
   function wildcardToRegExp(pattern) {
-    var escaped = String(pattern)
+    // A leading *:// is the scheme only, so it cannot reach a URL inside the query.
+    var source = String(pattern);
+    var prefix = "";
+    if (source.indexOf("*://") === 0) {
+      prefix = "https?://";
+      source = source.slice(4);
+    }
+    var escaped = source
       .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
       .replace(/\*/g, ".*");
-    return new RegExp("^" + escaped + "$");
+    return new RegExp("^" + prefix + escaped + "$");
   }
 
   function uniqueIds(ids) {

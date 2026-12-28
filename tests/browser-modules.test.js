@@ -4308,7 +4308,7 @@ test("URL rules import survives null incoming and stored entries", async () => {
 
 // Loads a page script with the real engine, storage defaults and Knockout. Only the message
 // channel is stubbed, so saves are recorded exactly as the background would receive them.
-async function openPageWithRecordingApi(script, state) {
+async function openPageWithRecordingApi(script, state, hash = "") {
   const ko = require("../js/libs/knockout-3.5.1.js");
   const saves = [];
   const event = { addListener() {} };
@@ -4320,6 +4320,8 @@ async function openPageWithRecordingApi(script, state) {
       sendMessage(message, callback) {
         if (message.type === "SAVE_OPTIONS") {
           saves.push(normalize(message.options));
+        } else if (message.type === "SAVE_URL_RULES") {
+          saves.push(normalize(message.urlRules));
         }
         callback({ ok: true, payload: { state } });
       }
@@ -4330,7 +4332,7 @@ async function openPageWithRecordingApi(script, state) {
     },
     tabs: { create() {} }
   };
-  const windowRoot = { addEventListener() {}, close() {}, location: { hash: "" } };
+  const windowRoot = { addEventListener() {}, close() {}, location: { hash } };
   const element = {
     querySelectorAll() { return []; },
     addEventListener() {},
@@ -4469,4 +4471,20 @@ test("selecting a profile marks it as the current one at once", async () => {
     vm.select(profile);
     assert.deepEqual(marked(), [profile.name()]);
   });
+});
+
+test("dashboard saves both host patterns with the draft's explicit port", async () => {
+  const api = loadBrowserScript(path.join(repoRoot, "js/url-rules.js")).ExtensityUrlRules;
+  const info = api.buildHostnamePattern("https://www.example.com:8443/path");
+  const params = new URLSearchParams({
+    draftId: "rule-x", host: info.canonicalHost, pattern: info.pattern,
+    suggestWww: info.suggestWww ? "1" : "0", source: "add_active_site"
+  });
+  const { saves, vm } = await openPageWithRecordingApi("dashboard.js", stalePageState(), "#rules?" + params);
+  vm.saveRules();
+  assert.deepEqual(saves[0].map(rule => rule.urlPattern), ["*://example.com:8443/*", "*://www.example.com:8443/*"]);
+  const matches = url => saves[0].some(rule => api.matchUrl(url, rule.urlPattern, rule.matchMethod));
+  assert.equal(matches("https://www.example.com:8443/path"), true);
+  assert.equal(matches("https://www.example.com:9443/path"), false);
+  assert.equal(matches("https://other.test/?next=https://www.example.com:8443/path"), false);
 });

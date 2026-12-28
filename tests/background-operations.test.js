@@ -183,3 +183,50 @@ test("SAVE_PROFILES clears activeProfile when the active profile is deleted", as
   assert.equal((await device.state()).options.activeProfile, null);
   assert.equal(device.chrome.storage.sync._data.activeProfile, null);
 });
+
+test("SAVE_URL_RULES rejects a non-list target list and leaves rules unchanged", async (t) => {
+  const device = await boot(t);
+  const rule = {
+    active: true,
+    disableIds: [E2],
+    enableIds: [E1],
+    id: "r1",
+    matchMethod: "wildcard",
+    name: "r1",
+    timeout: 0,
+    urlPattern: "*://r1.example/*"
+  };
+  await device.ok({ type: "SAVE_URL_RULES", urlRules: [rule] });
+  const before = await device.local("urlRules");
+  const response = await device.send({
+    type: "SAVE_URL_RULES",
+    urlRules: [Object.assign({}, rule, { enableIds: E1 })]
+  });
+  assert.equal(response.ok, false);
+  assert.equal(response.error, "URL rule \"r1\" enableIds must be a list of extension IDs.");
+  assert.deepEqual(await device.local("urlRules"), before);
+});
+
+test("a full import rejects a non-list URL rule target list and leaves rules unchanged", async (t) => {
+  const device = await boot(t);
+  await device.ok({
+    type: "SAVE_URL_RULES",
+    urlRules: [{
+      active: true,
+      disableIds: [E2],
+      enableIds: [E1],
+      id: "r1",
+      matchMethod: "wildcard",
+      name: "r1",
+      timeout: 0,
+      urlPattern: "*://r1.example/*"
+    }]
+  });
+  const before = await device.local("urlRules");
+  const { envelope } = await device.ok({ type: "EXPORT_BACKUP" });
+  envelope.urlRules[0].enableIds = E1;
+  const response = await device.send({ type: "IMPORT_BACKUP", envelope });
+  assert.equal(response.ok, false);
+  assert.equal(response.error, "URL rule \"r1\" enableIds must be a list of extension IDs.");
+  assert.deepEqual(await device.local("urlRules"), before);
+});

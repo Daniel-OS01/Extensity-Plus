@@ -98,6 +98,23 @@ test("the cycle commands step through the profiles both ways and wrap round", as
   assert.deepEqual(await run("cycle-previous-profile"), ["Beta", [E2]]);
 });
 
+test("UPDATE_EXTENSION_PROFILE_MEMBERSHIP rejects a non-text profile name and leaves membership unchanged", async (t) => {
+  const device = await boot(t);
+  await device.ok({ type: "SAVE_PROFILES", profiles: { __always_on: [], Work: [E1] }, meta: { Work: { color: "#111111" } } });
+  const before = (await device.state()).profiles.map;
+
+  const response = await device.send({
+    type: "UPDATE_EXTENSION_PROFILE_MEMBERSHIP",
+    extensionId: E2,
+    profileName: 5,
+    shouldInclude: true
+  });
+
+  assert.equal(response.ok, false);
+  assert.equal(response.error, "profileName must be text.");
+  assert.deepEqual((await device.state()).profiles.map, before);
+});
+
 test("a full backup imported on a fresh device carries the user data across", async (t) => {
   const source = await boot(t);
   await source.ok({ type: "SAVE_ALIAS", extensionId: E1, alias: "Uno" });

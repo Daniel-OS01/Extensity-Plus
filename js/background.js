@@ -2155,6 +2155,9 @@ importScripts(
 
   async function updateExtensionProfileMembership(payload) {
     var extensionId = payload.extensionId;
+    if (payload.profileName && typeof payload.profileName !== "string") {
+      throw new TypeError("profileName must be text.");
+    }
     var profileName = (payload.profileName || "").trim();
     var shouldInclude = !!payload.shouldInclude;
     if (!extensionId || !profileName) {

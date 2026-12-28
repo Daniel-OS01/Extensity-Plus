@@ -447,12 +447,17 @@ importScripts(
     }, {});
   }
 
-  function normalizeGroup(group) {
+  function safeGroupId(value) {
+    var trimmed = typeof value === "string" ? value.trim() : "";
+    return trimmed && trimmed !== "__proto__" ? trimmed : "";
+  }
+
+  function normalizeGroup(group, fallbackId) {
     return {
       color: group.color || "#516C97",
       extensionIds: storage.uniqueArray(group.extensionIds || []),
       fixed: !!group.fixed,
-      id: group.id || storage.makeId("group"),
+      id: safeGroupId(group.id) || safeGroupId(fallbackId) || storage.makeId("group"),
       name: (group.name || "").trim() || "Untitled Group"
     };
   }
@@ -462,7 +467,7 @@ importScripts(
     var order = [];
 
     Object.keys(groups || {}).forEach(function(groupId) {
-      var group = normalizeGroup(groups[groupId]);
+      var group = normalizeGroup(groups[groupId], groupId);
       normalized[group.id] = group;
       order.push(group.id);
     });

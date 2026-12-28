@@ -223,6 +223,12 @@ test("Profiles page rows are real, named buttons that mark the current profile",
   assert.match(tagWith(html, "remove-profile"), /'aria-label': removeLabel/);
 });
 
+test("Dashboard URL-rule selection summaries keep their own text direction when truncated", () => {
+  const html = read("dashboard.html");
+  assert.match(html, /<span class="rule-selection-summary" dir="auto" data-sbind="text: enableSummary"><\/span>/);
+  assert.match(html, /<span class="rule-selection-summary" dir="auto" data-sbind="text: disableSummary"><\/span>/);
+});
+
 test("save results and dashboard messages are status regions", () => {
   for (const file of ["options.html", "profiles.html"]) {
     assert.match(tagWith(read(file), 'id="save-result"'), /role="status" data-sbind="text: message"/, file);

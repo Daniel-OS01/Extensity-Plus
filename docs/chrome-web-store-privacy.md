@@ -1,6 +1,6 @@
 # Chrome Web Store — privacy and permission disclosure
 
-Copy-paste reference for the **Privacy** section when submitting **Extensity-Plus** (manifest version **4.2.3**). Each “Store text” block is written to stay under the **1,000 character** limit per field.
+Copy-paste reference for the **Privacy** section when submitting **Extensity-Plus** (manifest version **4.8.0**). Each “Store text” block is written to stay under the **1,000 character** limit per field.
 
 For OAuth and Drive setup (developers), see [google-drive-sync.md](./google-drive-sync.md). For release automation, see [release-automation.md](./release-automation.md).
 
@@ -12,7 +12,7 @@ That is expected when `host_permissions` includes `https://www.googleapis.com/*`
 
 ---
 
-## Permission audit (v4.2.3)
+## Permission audit (v4.8.0)
 
 Declared in [`manifest.json`](../manifest.json):
 

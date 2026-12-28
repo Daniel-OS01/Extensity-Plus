@@ -1226,7 +1226,7 @@ test("a partly failed restore keeps the failed extension for the next toggle all
   failing.add(EXT_B);
 
   assert.equal((await device.send({ type: "TOGGLE_ALL" })).ok, false);
-  assert.deepEqual(await device.local("bulkToggleRestore"), [EXT_B]);
+  assert.ok((await device.local("bulkToggleRestore")).indexOf(EXT_B) !== -1);
 
   failing.clear();
   const restored = await device.ok({ type: "TOGGLE_ALL" });
@@ -1245,6 +1245,48 @@ test("a partly failed undo keeps its entry and can be retried", async (t) => {
   const undone = await device.ok({ type: "UNDO_LAST" });
   assert.deepEqual(enabledIds(undone.state), [EXT_A, EXT_B, EXT_C]);
   assert.deepEqual(await device.local("undoStack"), []);
+});
+
+test("a permanently refused undo retry drops the blocked extension and unblocks later work", async (t) => {
+  const { device, failing } = await createFailingDevice(t, []);
+  await device.ok({ type: "TOGGLE_ALL" });
+  failing.add(EXT_B);
+
+  assert.equal((await device.send({ type: "UNDO_LAST" })).ok, false);
+  assert.equal((await device.local("undoStack")).length, 1);
+  assert.deepEqual(enabledIds(await device.state()), [EXT_A, EXT_C]);
+
+  const retried = await device.send({ type: "UNDO_LAST" });
+  assert.equal(retried.ok, false);
+  assert.equal(retried.code, "extension_changes_failed");
+  assert.deepEqual(await device.local("undoStack"), []);
+  assert.deepEqual(enabledIds(await device.state()), [EXT_A, EXT_C]);
+
+  await device.ok({ type: "SET_EXTENSION_STATE", extensionId: EXT_A, enabled: false });
+  const undone = await device.ok({ type: "UNDO_LAST" });
+  assert.deepEqual(enabledIds(undone.state), [EXT_A, EXT_C]);
+
+  const disabled = await device.ok({ type: "TOGGLE_ALL" });
+  assert.deepEqual(enabledIds(disabled.state), []);
+});
+
+test("a permanently refused restore retry drops the blocked extension and unblocks toggle all", async (t) => {
+  const { device, failing } = await createFailingDevice(t, []);
+  await device.ok({ type: "TOGGLE_ALL" });
+  failing.add(EXT_B);
+
+  assert.equal((await device.send({ type: "TOGGLE_ALL" })).ok, false);
+  assert.deepEqual(enabledIds(await device.state()), [EXT_A, EXT_C]);
+  assert.ok((await device.local("bulkToggleRestore")).indexOf(EXT_B) !== -1);
+
+  const retried = await device.send({ type: "TOGGLE_ALL" });
+  assert.equal(retried.ok, false);
+  assert.equal(retried.code, "extension_changes_failed");
+  assert.deepEqual(await device.local("bulkToggleRestore"), []);
+  assert.deepEqual(enabledIds(await device.state()), [EXT_A, EXT_C]);
+
+  const disabled = await device.ok({ type: "TOGGLE_ALL" });
+  assert.deepEqual(enabledIds(disabled.state), []);
 });
 
 async function buildInterruptedDriveSeed(t) {

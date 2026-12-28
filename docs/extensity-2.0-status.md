@@ -1,5 +1,9 @@
 # Extensity 2.0 Status
 
+This file records the Extensity 2.0 rollout. It is historical. The current product version is `4.8.0` in `manifest.json`, and later work is summarized in the repository root `README.md`.
+
+Google Drive sync is implemented in `js/drive-sync.js`. It needs a real `oauth2.client_id` in the built manifest; see `docs/google-drive-sync.md`. The deferred Drive notes below describe the 2.0 state only.
+
 ## What Was Implemented
 
 ### Foundation And Build
@@ -224,16 +228,16 @@ Applied after the rule-analysis round to tighten the default popup experience an
 - URL rules are evaluated in the background with `tabs` and `webNavigation` instead of a blanket content script.
 - Dynamic "user-configurable profile shortcuts" were replaced by static Chrome commands plus shortcut guidance.
 - Large state is not forced into `chrome.storage.sync`.
-- Drive sync is scaffolded but not fully enabled because OAuth configuration is still missing.
+- Drive sync was scaffolded in 2.0 and later completed in the 4.x releases. A checkout still needs a real OAuth client ID before sync can run.
 - String-enum appearance options (`fontSize`, `spacingScale`) were replaced with numeric pixel values to give users direct control.
 - Sidebar layout in the popup was removed to prevent extension name truncation.
 - Optional Chrome Web Store permission is requested from visible UI surfaces, not automatically on install, because Chrome blocks that flow without a user gesture.
 
-## What Is Still Deferred
+## What Was Still Deferred At The End Of 2.0
 
 ### Full Google Drive Backup
 
-The current code exposes the interface and guard rails, but it does not provide a working OAuth-backed upload/download implementation.
+At the end of the 2.0 rounds, the code exposed the interface and guard rails, but it did not yet provide a working OAuth-backed upload/download implementation. That work shipped later; see `docs/google-drive-sync.md`.
 
 ### Browser-Level Validation
 

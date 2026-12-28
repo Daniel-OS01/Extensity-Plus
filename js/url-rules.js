@@ -112,7 +112,16 @@
     return wildcardToRegExp(pattern).test(url);
   }
 
-  function normalizeRule(rule) {
+  function normalizeRule(rule, index) {
+    var position = typeof index === "number" ? index + 1 : 1;
+
+    if (rule.name && typeof rule.name !== "string") {
+      throw new TypeError("URL rule " + position + " has an invalid name. Use text or leave the name blank.");
+    }
+    if (rule.urlPattern && typeof rule.urlPattern !== "string") {
+      throw new TypeError("URL rule " + position + " has an invalid pattern. Use text or leave the pattern blank.");
+    }
+
     return {
       active: rule.active !== false,
       disableIds: uniqueIds(rule.disableIds),
@@ -126,7 +135,9 @@
   }
 
   function normalizeRules(rules) {
-    return (Array.isArray(rules) ? rules : []).map(normalizeRule);
+    return (Array.isArray(rules) ? rules : []).map(function(rule, index) {
+      return normalizeRule(rule, index);
+    });
   }
 
   function analyzeUrl(url, rules) {

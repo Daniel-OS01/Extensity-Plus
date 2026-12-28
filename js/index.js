@@ -353,18 +353,21 @@ document.addEventListener("DOMContentLoaded", function() {
       });
     });
 
+    function profileDropdownOption(profile, memberMap) {
+      var name = profile.name();
+      return {
+        label: (memberMap[name] ? "\u2713 " : "\u2003") + ExtensityUtils.isolateText(profile.short_name()),
+        value: name
+      };
+    }
+
     self.profileDropdownOptions = ko.pureComputed(function() {
       var expandedId = self.expandedExtensionId();
       var memberMap = expandedId ? (self.extensionProfileMembership()[expandedId] || {}) : {};
       return self.profiles.items().filter(function(profile) {
         return !profile.reserved();
       }).map(function(profile) {
-        var profileName = profile.name();
-        var isMember = !!memberMap[profileName];
-        return {
-          label: (isMember ? "\u2713 " : "\u2003") + profile.short_name(),
-          value: profileName
-        };
+        return profileDropdownOption(profile, memberMap);
       });
     });
 
@@ -592,11 +595,7 @@ document.addEventListener("DOMContentLoaded", function() {
       item.profileDropdownOptions = ko.pureComputed(function() {
         var memberMap = self.extensionMembershipMap(item);
         return self.assignableProfiles().map(function(profile) {
-          var profileName = profile.name();
-          return {
-            label: (memberMap[profileName] ? "\u2713 " : "\u2003") + profile.short_name(),
-            value: profileName
-          };
+          return profileDropdownOption(profile, memberMap);
         });
       });
       item.onProfileMembershipChange = function(data, event) {

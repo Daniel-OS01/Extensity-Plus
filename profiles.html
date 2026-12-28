@@ -137,7 +137,7 @@
             <input type="checkbox" data-sbind="checked: selected, clickBubble: false, attr:{'aria-label': selectLabel}" />
             <span class="profile-color-dot" data-sbind="attr:{style: 'background:' + color()}"></span>
             <i class="fa" data-sbind="attr:{class: 'fa ' + icon()}"></i>
-            <button type="button" class="profile-select profile-name-text" data-sbind="text: short_name, attr:{'aria-current': isActive || 'false'}"></button>
+            <button type="button" class="profile-select profile-name-text" dir="auto" data-sbind="text: short_name, attr:{'aria-current': isActive || 'false'}"></button>
             <span class="profile-count" title="Extensions in this profile" data-sbind="text: itemCount"></span>
             <button type="button" class="remove-profile" data-sbind="attr:{title: removeLabel, 'aria-label': removeLabel}, click: requestRemove, clickBubble: false"><i class="fa fa-trash-o" aria-hidden="true"></i></button>
           </li>

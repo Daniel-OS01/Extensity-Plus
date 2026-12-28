@@ -216,6 +216,11 @@ test("disclosure buttons expose their expanded state", () => {
   }
 });
 
+test("Profiles sidebar names take direction from their own text so truncation keeps the start", () => {
+  const html = read("profiles.html");
+  assert.match(html, /<button type="button" class="profile-select profile-name-text" dir="auto" data-sbind="text: short_name, attr:\{'aria-current': isActive \|\| 'false'\}"><\/button>/);
+});
+
 test("Profiles page rows are real, named buttons that mark the current profile", () => {
   const html = read("profiles.html");
   assert.equal((html.match(/<button type="button" class="profile-select[^>]*'aria-current': /g) || []).length, 4);

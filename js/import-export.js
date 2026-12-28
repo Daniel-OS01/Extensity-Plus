@@ -29,6 +29,17 @@
     return typeof value === "string";
   }
 
+  function assertProfileMembershipLists(profiles) {
+    if (!isObject(profiles)) {
+      return;
+    }
+    Object.keys(profiles).forEach(function(name) {
+      if (!Array.isArray(profiles[name])) {
+        throw new TypeError("Profile \"" + name + "\" membership must be a list of extension IDs.");
+      }
+    });
+  }
+
   function buildExtensionStateMap(extensions) {
     return extensions.reduce(function(result, extension) {
       if (!extension.mayDisable || extension.isApp) {
@@ -136,6 +147,8 @@
       throw new Error("Backup payload is missing required keys.");
     }
 
+    assertProfileMembershipLists(envelope.profiles);
+
     return {
       aliases: filterValues(envelope.aliases, isString),
       groupOrder: Array.isArray(envelope.groupOrder) ? envelope.groupOrder : [],
@@ -172,6 +185,7 @@
     };
 
     if (scope === "profiles" || scope === "profiles_settings") {
+      assertProfileMembershipLists(envelope.profiles);
       result.profiles = storage.normalizeProfileMap(envelope.profiles);
     }
 

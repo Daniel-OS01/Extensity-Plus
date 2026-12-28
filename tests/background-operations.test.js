@@ -183,3 +183,33 @@ test("SAVE_PROFILES clears activeProfile when the active profile is deleted", as
   assert.equal((await device.state()).options.activeProfile, null);
   assert.equal(device.chrome.storage.sync._data.activeProfile, null);
 });
+
+test("SAVE_PROFILES rejects a non-list membership and leaves profiles unchanged", async (t) => {
+  const device = await boot(t);
+  await device.ok({ type: "SAVE_PROFILES", profiles: { __always_on: [], Work: [E1] } });
+  const before = (await device.state()).profiles.map;
+  const response = await device.send({
+    type: "SAVE_PROFILES",
+    profiles: { __always_on: [], Work: E1 }
+  });
+  assert.equal(response.ok, false);
+  assert.equal(response.error, "Profile \"Work\" membership must be a list of extension IDs.");
+  assert.deepEqual((await device.state()).profiles.map, before);
+});
+
+test("a profiles import rejects a non-list membership and leaves profiles unchanged", async (t) => {
+  const device = await boot(t);
+  await device.ok({ type: "SAVE_PROFILES", profiles: { __always_on: [], Work: [E1] } });
+  const before = (await device.state()).profiles.map;
+  const response = await device.send({
+    type: "IMPORT_BACKUP",
+    envelope: {
+      version: "2.0.0",
+      exportScope: "profiles",
+      profiles: { __always_on: [], Work: E1 }
+    }
+  });
+  assert.equal(response.ok, false);
+  assert.equal(response.error, "Profile \"Work\" membership must be a list of extension IDs.");
+  assert.deepEqual((await device.state()).profiles.map, before);
+});

@@ -10,8 +10,8 @@ test("popup header is mounted only when showHeader is strictly enabled", () => {
   const indexScript = fs.readFileSync(path.join(repoRoot, "js/index.js"), "utf8");
 
   assert.match(html, /<div id="popup-header-mount"><\/div>/);
-  assert.match(html, /<template id="popup-header-template">[\s\S]*<section id="header" class="main">/);
-  assert.doesNotMatch(html, /<section id="header" class="main" data-sbind="visible: opts\.showHeader">/);
+  assert.match(html, /<template id="popup-header-template">[\s\S]*<section id="header" class="main" role="banner">/);
+  assert.doesNotMatch(html, /<section id="header" class="main"[^>]*data-sbind="visible: opts\.showHeader">/);
   assert.match(indexScript, /function mountPopupHeaderIfEnabled\(state, viewModel\)/);
   assert.match(indexScript, /safeState\.options\.showHeader !== true/);
   assert.match(indexScript, /syncTemplateMount\("popup-header-mount", null, viewModel\)/);
@@ -24,9 +24,9 @@ test("popup sort toolbar is mounted only when showPopupSort is strictly enabled"
   const indexScript = fs.readFileSync(path.join(repoRoot, "js/index.js"), "utf8");
 
   assert.match(html, /<div id="popup-sort-toolbar-mount"><\/div>/);
-  assert.match(html, /<template id="popup-sort-toolbar-template">[\s\S]*<section id="toolbar" class="main">/);
+  assert.match(html, /<template id="popup-sort-toolbar-template">[\s\S]*<section id="toolbar" class="main" role="navigation" aria-label="Sort extensions">/);
   assert.match(html, /<template id="popup-sort-toolbar-error-template">[\s\S]*<section id="toolbar-error" class="main">/);
-  assert.doesNotMatch(html, /<section id="toolbar" class="main" data-sbind="visible: opts\.showPopupSort">/);
+  assert.doesNotMatch(html, /<section id="toolbar" class="main"[^>]*data-sbind="visible: opts\.showPopupSort">/);
   assert.match(indexScript, /function mountPopupSortToolbar\(state, viewModel\)/);
   assert.match(indexScript, /safeState\.options\.showPopupSort === true/);
   assert.match(indexScript, /syncTemplateMount\("popup-sort-toolbar-mount", templateId, viewModel\)/);
@@ -70,7 +70,7 @@ test("popup favorites section renders as a dedicated divider list", () => {
 test("popup hides content by default until knockout applies loading state", () => {
   const html = fs.readFileSync(path.join(repoRoot, "index.html"), "utf8");
 
-  assert.match(html, /<section id="content" class="main" style="display:none;" data-sbind="visible: showContent">/);
+  assert.match(html, /<section id="content" class="main" role="main" style="display:none;" data-sbind="visible: showContent">/);
   assert.match(html, /<section id="loading-section" class="main" data-sbind="visible: loading">/);
 });
 

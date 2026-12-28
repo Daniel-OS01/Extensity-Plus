@@ -18,7 +18,7 @@
 <body class="list-view popup-bindings-pending">
 <div id="popup-header-mount"></div>
 <template id="popup-header-template">
-  <section id="header" class="main">
+  <section id="header" class="main" role="banner">
     <h1>
       <a id="title" href="https://github.com/Daniel-OS01/Extensity-Plus" target="_blank" title="Open Extensity-Plus repository" aria-label="Open Extensity-Plus repository">
         <img src="images/icon48.png" width="16" height="16" alt="Extensity-Plus" />
@@ -40,7 +40,7 @@
 
 <div id="popup-sort-toolbar-mount"></div>
 <template id="popup-sort-toolbar-template">
-  <section id="toolbar" class="main">
+  <section id="toolbar" class="main" role="navigation" aria-label="Sort extensions">
     <div class="sort-modes">
       <button type="button" title="Sort extensions alphabetically" data-sbind="click: setSortAlpha, css:{selected: opts.sortMode() == 'alpha'}, attr:{'aria-pressed': opts.sortMode() == 'alpha' || 'false'}">A-Z</button>
       <button type="button" title="Sort by usage frequency" data-sbind="click: setSortFrequency, css:{selected: opts.sortMode() == 'frequency'}, attr:{'aria-pressed': opts.sortMode() == 'frequency' || 'false'}">Popular</button>
@@ -60,7 +60,7 @@
   <p class="empty">Loading…</p>
 </section>
 
-<section id="search" class="main" data-sbind="if: opts.searchBox">
+<section id="search" class="main" role="search" data-sbind="if: opts.searchBox">
   <p><i class="fa fa-search" aria-hidden="true"></i> <input type="text" placeholder="Search extensions..." aria-label="Search extensions" data-sbind="value: search.q, valueUpdate: 'keyup'" autofocus /></p>
 </section>
 
@@ -69,7 +69,7 @@
   <p class="empty" data-sbind="visible: searchEmpty"><i class="fa fa-exclamation-triangle" aria-hidden="true"></i><br />No results found.</p>
 </section>
 
-<section id="content" class="main" style="display:none;" data-sbind="visible: showContent">
+<section id="content" class="main" role="main" style="display:none;" data-sbind="visible: showContent">
   <section id="profiles" data-sbind="if: listedProfiles.any, visible: !search.q">
     <h1>Profiles</h1>
     <ul class="items" aria-label="Profiles" data-sbind="foreach: listedProfiles">

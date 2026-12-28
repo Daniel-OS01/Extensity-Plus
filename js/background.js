@@ -36,6 +36,7 @@ importScripts(
   var _mgmtCacheTtlMs = 10000;
   var operationQueue = Promise.resolve();
   var operationQueueHoldMs = 10000;
+  var installFirstSeenWrite = Promise.resolve();
   var queuedMessageTypes = [
     "APPLY_PROFILE",
     "ASSIGN_EXTENSION_PROFILE",
@@ -54,6 +55,14 @@ importScripts(
     "UPDATE_EXTENSION_PROFILE_MEMBERSHIP",
     "UPDATE_EXTENSION_TOOLBAR_PINNED"
   ];
+
+  // Separate from enqueueOperation: loadContext can run inside a queued operation,
+  // and waiting on that same queue would stall it.
+  function enqueueInstallFirstSeenWrite(operation) {
+    var result = installFirstSeenWrite.then(operation, operation);
+    installFirstSeenWrite = result.then(function() {}, function() {});
+    return result;
+  }
 
   /**
    * Runs state-changing operations one after another, so none overwrites another's update.
@@ -1238,7 +1247,21 @@ importScripts(
     });
 
     if (installMapChanged) {
-      await storage.saveLocalState({ installFirstSeenAt: installFirstSeenAt });
+      installFirstSeenAt = await enqueueInstallFirstSeenWrite(async function() {
+        var latestState = await storage.loadLocalState();
+        var merged = storage.clone(latestState.installFirstSeenAt || {});
+        var mergedChanged = false;
+        results[3].forEach(function(item, index) {
+          if (!merged[item.id]) {
+            merged[item.id] = Date.now() + index;
+            mergedChanged = true;
+          }
+        });
+        if (mergedChanged) {
+          await storage.saveLocalState({ installFirstSeenAt: merged });
+        }
+        return merged;
+      });
       localState = Object.assign({}, localState, { installFirstSeenAt: installFirstSeenAt });
     }
 
@@ -2143,14 +2166,16 @@ importScripts(
       return;
     }
 
-    var localState = await storage.loadLocalState();
-    var installFirstSeenAt = storage.clone(localState.installFirstSeenAt || {});
-    if (installFirstSeenAt[itemInfo.id]) {
-      return;
-    }
+    await enqueueInstallFirstSeenWrite(async function() {
+      var localState = await storage.loadLocalState();
+      var installFirstSeenAt = storage.clone(localState.installFirstSeenAt || {});
+      if (installFirstSeenAt[itemInfo.id]) {
+        return;
+      }
 
-    installFirstSeenAt[itemInfo.id] = Date.now();
-    await storage.saveLocalState({ installFirstSeenAt: installFirstSeenAt });
+      installFirstSeenAt[itemInfo.id] = Date.now();
+      await storage.saveLocalState({ installFirstSeenAt: installFirstSeenAt });
+    });
   }
 
   async function updateExtensionProfileMembership(payload) {

@@ -166,6 +166,18 @@ test("popup pill: the accessible name carries the full name and the count", asyn
   assert.equal(page.vm.profiles.items()[1].pillAriaLabel(), "Work, extensions: 2");
 });
 
+test("popup extension rows announce whether the extension is enabled", () => {
+  const html = read("index.html");
+  const defaultRow = tagWith(html, "keydown: rowKeydown");
+  const tableRow = tagWith(html, "keydown: tableRowKeydown");
+  const compactRow = tagWith(html, "keydown: compactRowKeydown");
+
+  assert.match(defaultRow, /'aria-label': rowAriaLabel/);
+  assert.match(defaultRow, /'aria-pressed': status \|\| 'false'/);
+  assert.match(tableRow, /'aria-label': rowAriaLabel/);
+  assert.match(compactRow, /'aria-label': rowAriaLabel/);
+});
+
 test("popup pill markup is a named toggle button inside a plain list item", () => {
   const html = read("index.html");
   const pill = tagWith(html, "pillKeydown");

@@ -2082,19 +2082,30 @@
     if (contentType.indexOf("application/json") === -1) {
       return response.text();
     }
-    return response.json();
+    try {
+      return await response.json();
+    } catch (error) {
+      if (!error || error.name !== "SyntaxError") {
+        throw error;
+      }
+      throw createDriveError(
+        "incomplete_response",
+        "Google Drive sent an incomplete response. Try again.",
+        "Google Drive returned invalid JSON: " + error.message
+      );
+    }
   }
 
   /**
    * Determines whether a Drive error is eligible for retry.
    * @param {Error|Object} error - The error to classify.
-   * @return {boolean} `true` if the error has a retryable HTTP status or represents a network or timeout failure, `false` otherwise.
+   * @return {boolean} `true` if the error has a retryable HTTP status or represents a network, timeout or cut-off response failure, `false` otherwise.
    */
   function isRetryableDriveError(error) {
     var httpStatus = error && typeof error.httpStatus === "number" ? error.httpStatus : 0;
     return DRIVE_RETRYABLE_HTTP_STATUSES.indexOf(httpStatus) !== -1
       || error instanceof TypeError
-      || (error && (error.name === "TypeError" || error.code === "timeout"));
+      || (error && (error.name === "TypeError" || error.code === "timeout" || error.code === "incomplete_response"));
   }
 
   /**
@@ -2271,21 +2282,29 @@
    * Downloads and parses a Drive sync file.
    * @param {string} fileId - The Drive file identifier.
    * @return {Object|null} The parsed file contents, or `null` if the file is empty.
-   * @throws {Error} If the file contents are not valid JSON.
+   * @throws {Error} If the file contents are still not valid JSON after a second download.
    */
   async function downloadDriveFile(requestDriveApi, fileId) {
-    var raw = await requestDriveApi(
-      "/drive/v3/files/" + encodeURIComponent(fileId) + "?alt=media",
-      { operation: "download_sync_file", responseType: "text" }
+    // A download that was cut off is fine the second time. A damaged file is not.
+    for (var attempt = 0; attempt < 2; attempt += 1) {
+      var raw = await requestDriveApi(
+        "/drive/v3/files/" + encodeURIComponent(fileId) + "?alt=media",
+        { operation: "download_sync_file", responseType: "text" }
+      );
+      if (!raw) {
+        return null;
+      }
+      try {
+        return JSON.parse(raw);
+      } catch (error) {
+        continue;
+      }
+    }
+    throw createDriveError(
+      "remote_file_unreadable",
+      "The Drive sync file is incomplete or damaged and could not be read. Try again.",
+      "Drive sync file is not valid JSON."
     );
-    if (!raw) {
-      return null;
-    }
-    try {
-      return JSON.parse(raw);
-    } catch (error) {
-      throw new Error("Drive sync file is not valid JSON.");
-    }
   }
 
   /**

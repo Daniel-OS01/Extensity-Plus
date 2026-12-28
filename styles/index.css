@@ -1166,7 +1166,9 @@ body.dark-mode.popup-list-style-compact.list-view #content > section:not(#profil
   color: var(--muted);
   font-size: 0.88em;
   overflow: hidden;
+  text-align: left;
   text-overflow: ellipsis;
+  unicode-bidi: plaintext;
   white-space: nowrap;
 }
 

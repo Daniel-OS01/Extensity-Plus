@@ -23,3 +23,17 @@ test("the first seen date of an extension survives later state builds without ne
   assert.deepEqual(second, first);
   assert.equal(written.includes("installFirstSeenAt"), false, "an unchanged map was written again");
 });
+
+test("concurrent management install events retain both first seen dates", async () => {
+  const device = createDevice("A", new FakeDrive());
+  await settle(120);
+  const before = await device.local("installFirstSeenAt");
+  for (const id of ["first", "second"]) {
+    device.chrome.management.onInstalled._fns.forEach(listener => listener({ id, type: "extension" }));
+  }
+  await settle();
+  const after = await device.local("installFirstSeenAt");
+  assert.ok(after.first > 0);
+  assert.ok(after.second > 0);
+  assert.deepEqual(after, { ...before, first: after.first, second: after.second });
+});

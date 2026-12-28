@@ -1230,11 +1230,10 @@ importScripts(
     var localState = results[1];
     var installFirstSeenAt = storage.clone(localState.installFirstSeenAt || {});
     var installMapChanged = false;
-    var now = Date.now();
 
-    results[3].forEach(function(item) {
+    results[3].forEach(function(item, index) {
       if (!installFirstSeenAt[item.id]) {
-        installFirstSeenAt[item.id] = now;
+        installFirstSeenAt[item.id] = Date.now() + index;
         installMapChanged = true;
       }
     });
@@ -2995,7 +2994,7 @@ importScripts(
 
   addChromeListener(chrome.management && chrome.management.onInstalled, function(itemInfo) {
     invalidateManagementCache();
-    recordInstallFirstSeen(itemInfo).catch(function(error) {
+    enqueueOperation(function() { return recordInstallFirstSeen(itemInfo); }).catch(function(error) {
       logger.error("install_first_seen_failed", { message: error && error.message });
     });
   });

@@ -836,6 +836,7 @@ body.profiles-portrait #profiles {
 
 /* User-entered names take their direction from their own text, still aligned left. */
 #profiles .extension-name,
+#profiles .extension-meta,
 #profiles-page .profile-header-badge span {
   text-align: left;
   unicode-bidi: plaintext;

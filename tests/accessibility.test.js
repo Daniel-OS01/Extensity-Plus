@@ -216,6 +216,11 @@ test("disclosure buttons expose their expanded state", () => {
   }
 });
 
+test("Profiles page description and category lines take direction from their own text so truncation keeps the start", () => {
+  const html = read("profiles.html");
+  assert.match(html, /<span class="extension-meta" dir="auto" data-sbind="visible: \$parent.shouldShowProfilesExtensionMetadata, text: profileSummary"><\/span>/);
+});
+
 test("Profiles page rows are real, named buttons that mark the current profile", () => {
   const html = read("profiles.html");
   assert.equal((html.match(/<button type="button" class="profile-select[^>]*'aria-current': /g) || []).length, 4);

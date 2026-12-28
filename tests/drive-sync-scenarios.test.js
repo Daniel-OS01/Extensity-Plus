@@ -107,6 +107,27 @@ async function assertSettled(drive, devices) {
   assert.equal(driveWrites(drive), writesBefore, "an idle sync wrote to Drive");
 }
 
+test("a pull with no remote file clears stale conflict and error indicators without uploading", async () => {
+  const drive = new FakeDrive();
+  const device = await boot("A", drive);
+  await device.self.ExtensityStorage.saveLocalState({
+    aliases: { [E1]: "Local" },
+    drivePendingConflict: { reason: "divergence", detectedAt: 1 }
+  });
+  await device.self.ExtensityStorage.saveSyncOptions({
+    driveAuthStatus: "error", lastDriveSyncError: { code: "drive_api" }
+  });
+  const before = local(device, "driveSyncMeta");
+  const { result, state } = await device.uiSync({ direction: "pull" });
+  assert.equal(result.reason, "no_remote_file");
+  assert.equal(local(device, "drivePendingConflict"), null);
+  assert.equal(state.options.lastDriveSyncError, null);
+  assert.equal(state.options.driveAuthStatus, "authorized");
+  assert.equal(local(device, "aliases")[E1], "Local");
+  assert.deepEqual(local(device, "driveSyncMeta"), before);
+  assert.equal(driveWrites(drive), 0);
+});
+
 test("D5: two devices converge and then stay quiet on a default install", async () => {
   const drive = new FakeDrive();
   const a = await boot("A", drive);

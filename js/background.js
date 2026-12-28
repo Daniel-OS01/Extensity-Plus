@@ -447,7 +447,11 @@ importScripts(
     }, {});
   }
 
-  function normalizeGroup(group) {
+  function normalizeGroup(group, groupId) {
+    if (group.name && typeof group.name !== "string") {
+      throw new TypeError("Group \"" + groupId + "\" has an invalid name. Use text or leave the name blank.");
+    }
+
     return {
       color: group.color || "#516C97",
       extensionIds: storage.uniqueArray(group.extensionIds || []),
@@ -462,7 +466,7 @@ importScripts(
     var order = [];
 
     Object.keys(groups || {}).forEach(function(groupId) {
-      var group = normalizeGroup(groups[groupId]);
+      var group = normalizeGroup(groups[groupId], groupId);
       normalized[group.id] = group;
       order.push(group.id);
     });

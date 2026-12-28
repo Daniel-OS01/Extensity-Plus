@@ -3918,13 +3918,13 @@ test("popup rows expose direct profile membership and sort handlers", async () =
   ]);
   assert.deepEqual(normalize(profileNames), ["__always_on", "__base", "__favorites", "Work", "Focus", "Travel", "Home"]);
   assert.deepEqual(normalize(extension.profileDropdownOptions()), [
-    { label: " Always On", value: "__always_on" },
-    { label: "✓ Base", value: "__base" },
-    { label: "✓ Favorites", value: "__favorites" },
-    { label: "✓ Work", value: "Work" },
-    { label: "✓ Focus", value: "Focus" },
-    { label: "✓ Travel", value: "Travel" },
-    { label: "✓ Home", value: "Home" }
+    { label: " \u2068Always On\u2069", value: "__always_on" },
+    { label: "✓ \u2068Base\u2069", value: "__base" },
+    { label: "✓ \u2068Favorites\u2069", value: "__favorites" },
+    { label: "✓ \u2068Work\u2069", value: "Work" },
+    { label: "✓ \u2068Focus\u2069", value: "Focus" },
+    { label: "✓ \u2068Travel\u2069", value: "Travel" },
+    { label: "✓ \u2068Home\u2069", value: "Home" }
   ]);
   assert.equal(capturedVm.profiles.find("__base").profileTooltip(), "Base");
   assert.deepEqual(normalize(extension.profileBadges()), [
@@ -4028,6 +4028,17 @@ test("popup rows expose direct profile membership and sort handlers", async () =
   ]);
 
   assert.deepEqual(normalize(saveOptionsCalls), ["alpha", "frequency"]);
+
+  const hebrew = "עבודה 123";
+  capturedVm.profiles.find("Work").name(hebrew);
+  capturedVm.expandedExtensionId(extension.id());
+  for (const member of [true, false]) {
+    capturedVm.extensionProfileMembership({ [extension.id()]: { [hebrew]: member } });
+    for (const options of [extension.profileDropdownOptions(), capturedVm.profileDropdownOptions()]) {
+      const option = options.find(entry => entry.value === hebrew);
+      assert.equal(option.label, (member ? "✓ " : "\u2003") + "\u2068" + hebrew + "\u2069");
+    }
+  }
 });
 
 test("ExtensityLogger records nothing while the Activity & Log setting is off", () => {

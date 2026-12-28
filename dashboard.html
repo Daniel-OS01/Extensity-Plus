@@ -202,7 +202,7 @@
             <div>
               <h3>Enable on match</h3>
               <div class="card-row compact-controls">
-                <span class="rule-selection-summary" data-sbind="text: enableSummary"></span>
+                <span class="rule-selection-summary" dir="auto" data-sbind="text: enableSummary"></span>
                 <input type="text" placeholder="Search extensions" aria-label="Search extensions to enable" data-sbind="value: enableFilter, valueUpdate:'afterkeydown'" />
                 <button type="button" title="Toggle enable list" data-sbind="click: toggleEnableList, text: enableToggleLabel, attr:{'aria-expanded': showEnable || 'false'}"></button>
               </div>
@@ -216,7 +216,7 @@
             <div>
               <h3>Disable on match</h3>
               <div class="card-row compact-controls">
-                <span class="rule-selection-summary" data-sbind="text: disableSummary"></span>
+                <span class="rule-selection-summary" dir="auto" data-sbind="text: disableSummary"></span>
                 <input type="text" placeholder="Search extensions" aria-label="Search extensions to disable" data-sbind="value: disableFilter, valueUpdate:'afterkeydown'" />
                 <button type="button" title="Toggle disable list" data-sbind="click: toggleDisableList, text: disableToggleLabel, attr:{'aria-expanded': showDisable || 'false'}"></button>
               </div>
